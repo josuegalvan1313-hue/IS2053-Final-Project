@@ -52,13 +52,13 @@ def display_stats(player: Player):
     #
     # HINT:
     # Use "or" to check the player's item attributes.
-    if (player.has_wheighted_rock or player.has_paper_armor or player.has_sharpened_scissors or player.has_crown):
+    if (player.has_weighted_rock or player.has_paper_armor or player.has_sharpened_scissors or player.has_crown):
         print("\nINVENTORY:")
 
         # Check each item separately.
         # If the player owns it, display its name.
 
-        if player.has_wheighted_rock:
+        if player.has_weighted_rock:
             print("- Weighted Rock")
 
         if player.has_paper_armor:

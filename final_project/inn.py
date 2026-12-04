@@ -71,7 +71,7 @@ def rest(player: Player):
 
                 # Restore the player's health to full.
                 # HINT: Look at the methods available in the Player class.
-                player.restore_health()
+                player.refill_health()
 
                 print("You stay the night at the inn.")
                 print("Your health is back to full!")

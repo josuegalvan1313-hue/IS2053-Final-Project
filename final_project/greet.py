@@ -167,7 +167,7 @@ def wizard_reroll(player_name: str) -> dict[str, int]:
 
         # Validate the player's choice.
         while choice not in VALID_WIZARD_CHOICES:
-            choice = input(WIZARD_CHOICE_MESSAGE)
+            choice = input(WIZARD_REPEAT_MESSAGE)
 
         # Choice "1" means keep the current stats.
         if choice == "1":
@@ -215,7 +215,7 @@ def initialize_player() -> Player:
 
     # Keep asking until a valid name is entered.
     while not is_name_valid:
-        player_name = input(GREETING_MESSAGE)
+        player_name = input(GREETING_REPEAT)
         is_name_valid = check_name_validity(player_name)
 
     # Generate and accept the player's starting stats.
