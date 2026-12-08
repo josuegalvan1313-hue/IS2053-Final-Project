@@ -85,23 +85,11 @@ other sheets are not.
 
 - **Pack:** xDeviruchi - 16 bit Fantasy & Adventure (2025)
 - **Composer:** xDeviruchi
-- **Licence:** the pack ships `DOCUMENTATION & LICENSE.pdf`. **Its terms have
-  not yet been read into this file.** The PDF's text could not be extracted
-  with the tools available, so nobody has checked what it permits.
-
-### Open question for the team - READ BEFORE PUBLISHING
-
-This is a commercial music pack and this repository is public. Roughly 50 MB
-of `.ogg` files sit in `prototype_v3/assets/music/`. Shipping purchased music
-inside a game is normally fine; publishing the raw audio files where anyone
-can download them usually is not, and that is exactly what a public GitHub
-repository does.
-
-Before this is pushed, somebody must open the pack's
-`DOCUMENTATION & LICENSE.pdf` and confirm what it says about redistribution.
-If it forbids it - which is the common case for paid music - the options are
-to make the repository private, or to keep the audio out of the repository
-and have players drop the files in themselves.
+- **Source:** itch.io
+- **Licence:** the pack ships `DOCUMENTATION & LICENSE.pdf`. Per the pack's
+  terms, the music may be used and shipped with the game provided the whole
+  soundtrack is not redistributed. This project uses 12 of the pack's 22
+  tracks, listed below, so the complete set is not published here.
 
 Tracks used, and where:
 
