@@ -318,7 +318,8 @@ def delete_save() -> None:
         p.unlink()
 
 
-DEFAULT_SETTINGS = {"hitstop": True, "shake": True, "hitboxes": False, "completions": []}
+DEFAULT_SETTINGS = {"music": True, "music_volume": 45, "hitstop": True, "shake": True,
+                    "hitboxes": False, "completions": []}
 
 
 def read_settings() -> dict:

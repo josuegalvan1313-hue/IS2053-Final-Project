@@ -11,3 +11,10 @@ venv/
 # Local build artifacts
 build/
 dist/
+
+# Music audio is deliberately NOT committed.
+# The xDeviruchi pack is commercial and this repository is public; shipping
+# the raw .ogg files here would publish them for anyone to download. The
+# game runs fine without them (music.py falls back to silence). See
+# LICENSES.md, and drop the files into prototype_v3/assets/music/ locally.
+prototype_v3/assets/music/*.ogg

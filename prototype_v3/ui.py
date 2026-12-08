@@ -233,6 +233,17 @@ class UI:
                 return action if enabled else None
         return None
 
+    def sprite(self, picture, x, y, size):
+        """Draw a square picture with its top-left corner at layout (x, y).
+
+        `size` is how wide and tall it should be in layout units. Pixel art is
+        resized with plain scaling so the pixels stay sharp and square.
+        """
+        side = max(1, self.d.px(size))
+        if picture.get_size() != (side, side):
+            picture = pygame.transform.scale(picture, (side, side))
+        self.s.blit(picture, self.d.ui(x, y))
+
     def glyph(self, discipline, x, y, size, color=None):
         """Discipline glyph centred at layout (x, y), `size` layout units radius."""
         sx, sy = self.d.ui(x, y)

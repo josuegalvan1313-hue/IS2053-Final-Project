@@ -12,6 +12,7 @@ import random
 import pygame
 
 from . import config as C
+from . import item_icons
 from .ui import Display, UI, shade
 
 # feedback colours
@@ -24,6 +25,18 @@ COL_INTERRUPT = (0xB4, 0x8C, 0xF5)
 COL_DODGE = C.SCISSORS_COL
 COL_EXPOSED = C.OPEN_COL
 COL_KO = (0xFF, 0x50, 0x50)
+
+# Weapons drawn as a stab rather than a swing (see WorldRenderer._fighter).
+THRUST_WEAPONS = ("spear",)
+# Hold the hilt clear of the body. At an offset of 6 the blade was drawn
+# straight through the cloak and feet when aiming down (hilt y-3, tip y+9),
+# so a downward aim was invisible while an upward one cleared the head --
+# which read as the sword being locked upward.
+HAND_REACH = 11      # px from the body to the grip when standing ready
+THRUST_PULL = 7      # px the spear draws back during the windup
+THRUST_PUSH = 40     # px the spear travels forward during the active frames
+                     # (4 + 40 + the 12 px blade reaches ~56 px, close to the
+                     #  spear's real 62 px hitbox, so the picture does not lie)
 
 
 def team_col(team: int):
@@ -282,6 +295,10 @@ class WorldRenderer:
         a = f.action
         w = f.loadout.weapon
         heavy = w.key == "heavy"
+        # Spears stab instead of swinging. Their hitbox is already a long,
+        # narrow cone (14 degrees wide, against the sword's 45), so a
+        # sweeping animation never matched what the game actually hits.
+        thrusting = w.key in THRUST_WEAPONS
         # weapon telegraph / active arc (world space, centred at the feet like the hitbox)
         if a is not None and a.kind == "weapon":
             st = a.stage
@@ -314,13 +331,29 @@ class WorldRenderer:
         pygame.draw.circle(surf, (30, 34, 46), (int(x + fxd * 1.5), int(y - 17 + fyd)), 3)
         pygame.draw.circle(surf, C.TEXT, (int(x + fxd * 2.5), int(y - 17 + fyd * 1.5)), 1)
         # weapon blade
+        # `wa` is the direction the weapon points this frame and `reach` is how
+        # far the grip sits from the body.
         wa = f.facing
+        reach = HAND_REACH
         length = 15 if heavy else 12
         width = 4 if heavy else 2
         dim = False
         if a is not None and a.kind == "weapon":
             half = math.radians(a.stage.half_angle)
-            if a.phase == "windup":
+            if thrusting:
+                # A stab: the spear keeps pointing straight at the target and
+                # slides back, then drives forward along that same line.
+                wa = a.angle
+                if a.phase == "windup":
+                    prog = min(1.0, a.t / max(1e-6, a.stage.windup))
+                    reach = HAND_REACH - THRUST_PULL * prog        # drawn back
+                elif a.phase == "active":
+                    prog = min(1.0, a.t / max(1e-6, a.stage.active))
+                    reach = (HAND_REACH - THRUST_PULL) + THRUST_PUSH * prog
+                else:
+                    reach = HAND_REACH + 5                          # still out
+                    dim = True
+            elif a.phase == "windup":
                 prog = min(1.0, a.t / max(1e-6, a.stage.windup))
                 wa = a.angle - half - 0.8 * prog          # pulled back
             elif a.phase == "active":
@@ -329,19 +362,25 @@ class WorldRenderer:
             else:
                 wa = a.angle + half
                 dim = True
-        # Hold the hilt clear of the body. At an offset of 6 the blade was drawn
-        # straight through the cloak and feet when aiming down (hilt y-3, tip y+9),
-        # so a downward aim was invisible while an upward one cleared the head --
-        # which read as the sword being locked upward.
-        reach = 11
         hx, hy = x + math.cos(wa) * reach, y - 9 + math.sin(wa) * reach
         tx, ty = hx + math.cos(wa) * length, hy + math.sin(wa) * length
         bcol = shade(C.SCISSORS_COL, 0.55) if dim else C.SCISSORS_COL
-        pygame.draw.line(surf, bcol, (hx, hy), (tx, ty), width)
-        if heavy:
-            pygame.draw.line(surf, shade(bcol, 1.3), (hx, hy), (tx, ty), 1)
-        pygame.draw.line(surf, C.GOLD, (hx - math.sin(wa) * 3, hy + math.cos(wa) * 3),
-                         (hx + math.sin(wa) * 3, hy - math.cos(wa) * 3), 2)
+        # If this weapon has a picture, draw the picture turned to match the
+        # aim. Weapons without art fall back to the plain lines below.
+        picture = item_icons.held(w.key, wa)
+        if picture is not None:
+            if dim:
+                picture = picture.copy()
+                picture.set_alpha(150)      # faded during the recovery frames
+            mid_x, mid_y = (hx + tx) / 2, (hy + ty) / 2
+            surf.blit(picture, (mid_x - picture.get_width() / 2,
+                                mid_y - picture.get_height() / 2))
+        else:
+            pygame.draw.line(surf, bcol, (hx, hy), (tx, ty), width)
+            if heavy:
+                pygame.draw.line(surf, shade(bcol, 1.3), (hx, hy), (tx, ty), 1)
+            pygame.draw.line(surf, C.GOLD, (hx - math.sin(wa) * 3, hy + math.cos(wa) * 3),
+                             (hx + math.sin(wa) * 3, hy - math.cos(wa) * 3), 2)
         # shield
         if f.guarding:
             half = math.radians(f.loadout.shield.half_angle)

@@ -15,6 +15,8 @@ import os
 
 from . import config as C
 from . import content, game, gear
+from . import item_icons
+from . import music
 from .campaign import TONIC_HEAL_S, Campaign
 from .game import GameState
 from .sim import Command
@@ -75,6 +77,8 @@ class CampaignApp:
         self.settings = game.read_settings()
         self.renderer.debug = bool(self.settings.get("hitboxes"))
         self.renderer.shake_enabled = bool(self.settings.get("shake", True))
+        music.start(bool(self.settings.get("music", True)),
+                    int(self.settings.get("music_volume", music.DEFAULT_VOLUME)))
         self.scene = "home"
         self.sel = 0
         self._sel_f = 0.0          # eased selection index (sliding highlight)
@@ -131,8 +135,30 @@ class CampaignApp:
                 break
         self.pg.quit()
 
+    def current_music(self) -> str:
+        """Which song suits what is happening on screen right now."""
+        if self.scene == "training":
+            return "training"
+        if self.scene != "play" or self.camp is None:
+            return "credits" if self.scene == "credits" else "menu"
+        mode = self.camp.mode
+        if mode == "victory":
+            return "victory"
+        if mode == "defeat":
+            return "defeat"
+        if self.menu is not None and self.menu.get("hut") is not None:
+            return "shop"
+        if mode == "encounter":
+            # The sanctum is the god fight at the end of the run; it gets its
+            # own theme. Every other fight picks one of the battle themes.
+            return "final" if self.camp.map.get("kind") == "divine" else "battle"
+        if self.camp.state.floor < 0:
+            return "hub"
+        return "explore"
+
     def frame(self, dt: float, events) -> None:
         pg = self.pg
+        music.play(self.current_music())
         if self.scene == "training":
             self.lab.frame(dt, events)
             if self._lab_in > 0.0:
@@ -412,7 +438,12 @@ class CampaignApp:
     # ------------------------------------------------------------ settings / credits
     def setting_rows(self):
         s = self.settings
-        return [("Hit-stop", "hitstop"), ("Screen shake", "shake"), ("Show hitboxes (F3)", "hitboxes")]
+        # (label, settings key, kind). "toggle" is on/off, "slider" is 0-100.
+        return [("Music", "music", "toggle"),
+                ("Music volume", "music_volume", "slider"),
+                ("Hit-stop", "hitstop", "toggle"),
+                ("Screen shake", "shake", "toggle"),
+                ("Show hitboxes (F3)", "hitboxes", "toggle")]
 
     def event_settings(self, ev) -> None:
         pg = self.pg
@@ -420,14 +451,29 @@ class CampaignApp:
         if ev.type == pg.KEYDOWN and ev.key == pg.K_ESCAPE:
             self._leave_settings()
             return
+        # Left and Right move whichever slider is highlighted.
+        if ev.type == pg.KEYDOWN and ev.key in (pg.K_LEFT, pg.K_a, pg.K_RIGHT, pg.K_d):
+            if self.sel < len(rows) and rows[self.sel][2] == "slider":
+                key = rows[self.sel][1]
+                step = -5 if ev.key in (pg.K_LEFT, pg.K_a) else 5
+                level = int(self.settings.get(key, music.DEFAULT_VOLUME)) + step
+                level = max(0, min(100, level))
+                self.settings[key] = level
+                music.set_volume(level)
+                game.write_settings(self.settings)
+            return
         i = self._menu_nav(ev, len(rows) + 1)
         if i is None:
             return
         if i == len(rows):
             self._leave_settings()
             return
-        key = rows[i][1]
+        key, kind = rows[i][1], rows[i][2]
+        if kind == "slider":
+            return                      # a slider is changed with Left/Right
         self.settings[key] = not self.settings.get(key, True)
+        if key == "music":
+            music.set_enabled(self.settings[key])
         self.renderer.debug = bool(self.settings.get("hitboxes"))
         self.renderer.shake_enabled = bool(self.settings.get("shake", True))
         game.write_settings(self.settings)
@@ -627,10 +673,11 @@ class CampaignApp:
                     acts.append(("Equip", tx(lambda i=iid: s.equip_item(i)), False))
                 right = "Equipped" if eq.get(gear.item_slot(iid)) == iid else \
                     "Owned" if owned else f"{it['price']} g"
-                out.append(dict(label=it["name"], right=right,
+                out.append(dict(label=it["name"], right=right, icon=iid,
                                 detail=gear.item_desc(iid), actions=acts))
             shop = content.campaign()["shop"]
             out.append(dict(label="Healing Tonic", right=f"{shop['heal_price']} g",
+                            icon="tonic",
                             detail=f"Restore {shop['heal_amount']} HP. Kept in your inventory "
                                    f"until you drink it. At most "
                                    f"{game.MAX_TONICS_PER_MAP} bought per area. "
@@ -648,6 +695,7 @@ class CampaignApp:
                     if cur and not has:
                         detail += f"  Replaces {gear.RUNES[cur]['name']} (no refund)."
                     out.append(dict(label=f"{gear.item_name(iid)}: {r['name']}",
+                                    icon=r["id"],
                                     right="Inscribed" if has else f"{r['cost']} g", detail=detail,
                                     actions=[] if has else [("Inscribe", tx(
                                         lambda i=iid, rr=r["id"]: s.install_rune(i, rr),
@@ -675,7 +723,7 @@ class CampaignApp:
                                          tx(lambda i=sid, sl=slot: s.equip_spell(sl, i)), False))
                 right = "Q" if eq["q"] == sid else "E" if eq["e"] == sid else \
                     "Learned" if learned else f"{sp['price']} g"
-                out.append(dict(label=sp["name"], right=right,
+                out.append(dict(label=sp["name"], right=right, icon=sid,
                                 detail=f"{obj.desc}  Cast {obj.windup:.2f}s, "
                                        f"cooldown {obj.cooldown:.1f}s.", actions=acts))
         else:   # inventory
@@ -685,14 +733,14 @@ class CampaignApp:
                     if safe and eq[slot] != iid else []
                 rune = s.runes.get(iid)
                 status = "Equipped" if eq[slot] == iid else "Unequipped"
-                out.append(dict(label=gear.item_name(iid),
+                out.append(dict(label=gear.item_name(iid), icon=iid,
                                 right=f"{status} · {gear.item_type(iid)}",
                                 detail=gear.item_desc(iid) +
                                 (f"  Rune: {gear.RUNES[rune]['name']}." if rune else ""),
                                 actions=acts))
             if s.carried_tonics > 0:
                 shop = content.campaign()["shop"]
-                out.append(dict(label="Healing Tonic",
+                out.append(dict(label="Healing Tonic", icon="tonic",
                                 right=f"Carried {s.carried_tonics} · Consumable",
                                 detail=f"Heals {shop['heal_amount']} HP over "
                                        f"{TONIC_HEAL_S:.0f}s. Drink it any "
@@ -706,7 +754,7 @@ class CampaignApp:
                 sp = gear.SPELLS[sid]
                 status = ("Bound Q" if eq["q"] == sid else
                           "Bound E" if eq["e"] == sid else "Unbound")
-                out.append(dict(label=sp.name,
+                out.append(dict(label=sp.name, icon=sid,
                                 right=f"{status} · {gear.item_type(sid)}",
                                 detail=f"{sp.desc}  Cooldown {sp.cooldown:.1f}s.", actions=acts))
         return out
@@ -1119,9 +1167,15 @@ class CampaignApp:
         top = max(0, m["sel"] - 11)
         for i, e in enumerate(entries[top:top + 13]):
             idx = top + i
-            ui.button(26, 56 + i * 21, 288, 18, "", action=("entry", idx), selected=idx == m["sel"])
-            ui.text(e["label"], 32, 60 + i * 21, 6, C.TEXT)
-            ui.text(e["right"], 308, 60 + i * 21, 6, C.GOLD, align="right")
+            row_y = 56 + i * 21
+            ui.button(26, row_y, 288, 18, "", action=("entry", idx), selected=idx == m["sel"])
+            # Every row keeps the same small square free on the left so the
+            # labels line up whether or not the item has a picture yet.
+            picture = item_icons.icon(e.get("icon", ""))
+            if picture is not None:
+                ui.sprite(picture, 31, row_y + 3, 12)
+            ui.text(e["label"], 47, row_y + 4, 6, C.TEXT)
+            ui.text(e["right"], 308, row_y + 4, 6, C.GOLD, align="right")
         ui.panel(330, 50, 290, 280, accent=C.WALL_TOP)
         if entries:
             e = entries[m["sel"]]
@@ -1211,14 +1265,23 @@ class CampaignApp:
         ui.text("SETTINGS", 320, 60, 12, C.GOLD, align="center")
         rows = self.setting_rows()
         self._draw_selector(220, 100, 200, 20, 24)
-        for i, (label, key) in enumerate(rows):
-            ui.button(220, 100 + i * 24, 200, 20, f"{label}: {'On' if self.settings.get(key) else 'Off'}",
-                      action=i, selected=i == self.sel)
+        for i, (label, key, kind) in enumerate(rows):
+            y = 100 + i * 24
+            if kind == "slider":
+                level = int(self.settings.get(key, music.DEFAULT_VOLUME))
+                ui.button(220, y, 200, 20, "", action=i, selected=i == self.sel)
+                ui.text(label, 228, y + 7, 6, C.TEXT, valign="middle")
+                ui.bar(316, y + 7, 70, 6, level / 100, C.GOLD)
+                ui.text(f"{level}%", 412, y + 7, 6, C.GOLD, align="right", valign="middle")
+            else:
+                ui.button(220, y, 200, 20,
+                          f"{label}: {'On' if self.settings.get(key) else 'Off'}",
+                          action=i, selected=i == self.sel)
         ui.button(220, 100 + len(rows) * 24, 200, 20, "Back", action=len(rows),
                   selected=self.sel == len(rows))
         y = 100 + (len(rows) + 1) * 24 + 14
         for ln in ui.wrap("Settings are stored separately from saves. "
-                          "Audio is not implemented in V1.", 300, 5.5):
+                          "Use Left and Right to set the volume.", 300, 5.5):
             ui.text(ln, 320, y, 5.5, C.TEXT_DIM, align="center", shadow=False)
             y += 8
         y += 10

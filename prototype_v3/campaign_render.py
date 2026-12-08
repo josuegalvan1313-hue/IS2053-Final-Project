@@ -9,11 +9,14 @@ Sprites are decorative only: hitboxes stay the simulation's circles (F3).
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
 from . import config as C
 from . import content
+from . import decor
+from . import tileset
 from .render import WorldRenderer, team_col
 from .ui import shade
 
@@ -32,6 +35,7 @@ class CampaignRenderer(WorldRenderer):
         self.assets = assets
         self.bg = None
         self.bg_key = None
+        self.fires = []           # animated torches for the current map
         self.ov = None
         self._cur = None
         self.enemy_sprites = assets.manifest.get("enemy_sprites", {}) if assets else {}
@@ -43,6 +47,76 @@ class CampaignRenderer(WorldRenderer):
             return self.bg
         w, h = m["size"]
         theme = m.get("theme", "slate")
+        rects = [(0, 0, w, 16), (0, h - 16, w, 16), (0, 0, 16, h), (w - 16, 0, 16, h)]
+        rects += [tuple(o) for o in m.get("obstacles", [])]
+        if tileset.available():
+            bg = self._dungeon_background(w, h, theme, rects)
+            props, self.fires = decor.build(m, self._keep_clear(m))
+            for picture, px, py in props:
+                bg.blit(picture, (px, py))
+        else:
+            bg = self._plain_background(w, h, theme, rects)
+            self.fires = []
+        self.bg, self.bg_key = bg, key
+        self.ov = pygame.Surface((w, h), pygame.SRCALPHA)
+        self.fxs = pygame.Surface((w, h), pygame.SRCALPHA)
+        return bg
+
+    def _keep_clear(self, m: dict) -> list:
+        """Places a decoration must not cover: doors, chests, shops, NPCs."""
+        points = [tuple(m["exit"])]
+        points += [tuple(t["position"]) for t in m.get("treasures", [])]
+        points += [tuple(hut["position"]) for hut in m.get("huts", [])]
+        points += [tuple(m.get("spawn", (0, 0)))]
+        for enc in m.get("encounters", []):
+            x, y, zw, zh = enc["zone"]
+            points.append((x + zw / 2, y + zh / 2))
+        return points
+
+    def _dungeon_background(self, w, h, theme, rects) -> pygame.Surface:
+        """Draw the map out of 16x16 dungeon tiles.
+
+        The floor is laid down first across the whole map, then a few cracks
+        are sprinkled on it, then every wall rectangle is drawn on top. A wall
+        is drawn in three parts so it looks solid: its first row is the lit
+        top surface, its last row is brick with a shadow, and anything between
+        is plain brick.
+        """
+        bg = pygame.Surface((w, h))
+        # The same seed every time, so a map looks identical each time you
+        # enter it instead of shuffling its cracks around.
+        rnd = random.Random(hash((w, h, theme)) & 0xFFFF)
+        floor = tileset.floor()
+        for y in range(0, h, tileset.TILE):
+            for x in range(0, w, tileset.TILE):
+                bg.blit(floor, (x, y))
+        for _ in range((w * h) // 9000):
+            x = rnd.randrange(max(1, w // tileset.TILE)) * tileset.TILE
+            y = rnd.randrange(max(1, h // tileset.TILE)) * tileset.TILE
+            bg.blit(tileset.decal(rnd), (x, y))
+        for x0, y0, rw, rh in rects:
+            rows = max(1, int(rh) // tileset.TILE)
+            for ry in range(rows):
+                if rows == 1 or ry == rows - 1:
+                    part = "base"
+                elif ry == 0:
+                    part = "top"
+                else:
+                    part = "face"
+                for x in range(int(x0), int(x0 + rw), tileset.TILE):
+                    piece = tileset.wall(part, rnd)
+                    y = int(y0) + ry * tileset.TILE
+                    bg.blit(piece, (x, y), (0, 0, min(tileset.TILE, x0 + rw - x),
+                                            min(tileset.TILE, y0 + rh - y)))
+        tint = tileset.THEME_TINT.get(theme)
+        if tint is not None:
+            shade_layer = pygame.Surface((w, h))
+            shade_layer.fill(tint)
+            bg.blit(shade_layer, (0, 0), special_flags=pygame.BLEND_MULT)
+        return bg
+
+    def _plain_background(self, w, h, theme, rects) -> pygame.Surface:
+        """The original coloured-rectangle map, used when the tiles are missing."""
         floor, wall = THEMES.get(theme, THEMES["slate"])
         bg = pygame.Surface((w, h))
         bg.fill(floor)
@@ -55,8 +129,6 @@ class CampaignRenderer(WorldRenderer):
                 else:
                     col = floor if ((tx + ty) // 32) % 2 == 0 else shade(floor, 1.12)
                     pygame.draw.rect(bg, col, (tx, ty, 32, 32))
-        rects = [(0, 0, w, 16), (0, h - 16, w, 16), (0, 0, 16, h), (w - 16, 0, 16, h)]
-        rects += [tuple(o) for o in m.get("obstacles", [])]
         for r in rects:
             x, y, rw, rh = r
             if wtile is not None:
@@ -66,9 +138,6 @@ class CampaignRenderer(WorldRenderer):
             else:
                 pygame.draw.rect(bg, wall, r)
             pygame.draw.rect(bg, shade(wall, 1.3), r, 1)
-        self.bg, self.bg_key = bg, key
-        self.ov = pygame.Surface((w, h), pygame.SRCALPHA)
-        self.fxs = pygame.Surface((w, h), pygame.SRCALPHA)
         return bg
 
     def _sprite(self, key, size):
@@ -79,6 +148,13 @@ class CampaignRenderer(WorldRenderer):
         m = camp.map
         w = camp.world
         surf.blit(self.background(m), (0, 0))
+        # Burning torches and braziers. They are drawn every frame because
+        # they animate; self.time is the clock the renderer already keeps.
+        for kind, fx, fy in self.fires:
+            picture = decor.fire_picture(kind, self.time)
+            if picture is not None:
+                surf.blit(picture, (fx - decor.FIRE_W // 2,
+                                    fy - decor.FIRE_H + 10))
         s = camp.state
         ov = self.ov
         ov.fill((0, 0, 0, 0))
