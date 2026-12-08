@@ -666,7 +666,7 @@ class CampaignApp:
         self.disp.shake = (0.0, 0.0)
         if self.scene in ("play", "defeat", "victory") and self.camp is not None:
             self.draw_play()
-        if self.scene != "play":
+        if self.scene not in ("play", "training"):
             getattr(self, f"draw_{self.scene}")()
 
     def draw_play(self) -> None:
