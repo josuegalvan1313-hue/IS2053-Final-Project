@@ -10,6 +10,7 @@ overlay open/close clears input so nothing leaks into the world.
 """
 from __future__ import annotations
 
+import math
 import os
 
 from . import config as C
@@ -20,6 +21,15 @@ from .sim import Command
 
 HITSTOP = {"hit": 0.035, "heavy_hit": 0.06, "parry": 0.07, "guard_break": 0.08, "ko": 0.10}
 HOME_ITEMS = ("New Game", "Continue", "Training", "Settings", "Credits", "Quit")
+
+# --- presentation: scene cross-fade and eased menu selection ---------------
+XFADE_S = 0.18        # cross-fade between scenes
+DEFER_S = 0.20        # fade to black before handing off to the combat lab
+LABIN_S = 0.35        # fade the combat lab up from black once it owns the display
+COUNT_N = 3           # countdown before training begins
+COUNT_S = 0.65        # seconds per count
+SEL_EASE = 20.0       # menu selector approach rate (per second)
+SEL_SNAP = 2.5        # jump rather than slide across a list wrap-around
 ROUTE_ORDER = ("kharos", "veyra", "syth", "unblessed")
 ROUTE_SUMMARY = {
     "kharos": "Rock covenant. Guarding, parrying, a Boulder Wall stopping a bolt or a "
@@ -63,6 +73,13 @@ class CampaignApp:
         self.renderer.shake_enabled = bool(self.settings.get("shake", True))
         self.scene = "home"
         self.sel = 0
+        self._sel_f = 0.0          # eased selection index (sliding highlight)
+        self._fade_surf = None     # previous frame, cross-faded out
+        self._fade_t = 0.0
+        self._defer = None         # [fn, total, remaining]: fade out, then fn()
+        self._lab_in = 0.0         # remaining fade-in once the lab has the display
+        self._count = None         # [fn, step, remaining]: 3-2-1, then fn()
+        self._instant = os.environ.get("SDL_VIDEODRIVER") == "dummy"
         self.running = True
         self.mouse = (0, 0)
         self.camp: Campaign | None = None
@@ -111,13 +128,30 @@ class CampaignApp:
         pg = self.pg
         if self.scene == "training":
             self.lab.frame(dt, events)
+            if self._lab_in > 0.0:
+                self._lab_in = max(0.0, self._lab_in - dt)
+                surf = pg.display.get_surface()
+                alpha = int(255 * (self._lab_in / LABIN_S))
+                if surf is not None and alpha > 0:
+                    ov = pg.Surface(surf.get_size(), pg.SRCALPHA)
+                    ov.fill((0, 0, 0, alpha))
+                    surf.blit(ov, (0, 0))
+                    pg.display.flip()
             if not self.lab.running:
                 self.lab = None
                 self.screen = pg.display.get_surface()
                 self.scene = "home"
                 self.clear_input()
+                self._begin_fade()
+            return
+        if self._defer is not None:
+            self._tick_defer(dt, events)
+            return
+        if self._count is not None:
+            self._tick_count(dt, events)
             return
         self.mouse = pg.mouse.get_pos()
+        scene0 = self.scene
         for ev in events:
             if ev.type == pg.QUIT:
                 self.running = False
@@ -142,8 +176,102 @@ class CampaignApp:
         upd = getattr(self, f"update_{self.scene}", None)
         if upd:
             upd(dt)
+        if self.scene != scene0:
+            self._begin_fade()
+        self._ease_sel(dt)
         self.draw()
+        self._draw_fade(dt)
         pg.display.flip()
+
+    # ------------------------------------------------------------ presentation
+    def _begin_fade(self) -> None:
+        """Keep the frame still on screen so the next scene can fade in over it."""
+        self._sel_f = float(self.sel)
+        if self._instant or self.screen is None:
+            return
+        try:
+            self._fade_surf = self.screen.copy()
+        except Exception:
+            self._fade_surf = None
+            return
+        self._fade_t = XFADE_S
+
+    def _draw_fade(self, dt: float) -> None:
+        if self._fade_t <= 0.0 or self._fade_surf is None:
+            return
+        self._fade_t = max(0.0, self._fade_t - dt)
+        alpha = int(255 * (self._fade_t / XFADE_S))
+        if alpha <= 0:
+            self._fade_surf = None
+            return
+        self._fade_surf.set_alpha(alpha)
+        self.screen.blit(self._fade_surf, (0, 0))
+
+    def _ease_sel(self, dt: float) -> None:
+        """Slide the menu highlight toward the selected row."""
+        if abs(self.sel - self._sel_f) > SEL_SNAP:
+            self._sel_f = float(self.sel)
+        else:
+            self._sel_f += (self.sel - self._sel_f) * (1.0 - math.exp(-SEL_EASE * dt))
+
+    def defer(self, fn, dur: float = DEFER_S) -> None:
+        """Fade to black, then run `fn`. Runs immediately when headless."""
+        if self._instant:
+            fn()
+        else:
+            self._defer = [fn, dur, dur]
+
+    def countdown(self, fn, n: int = COUNT_N, step: float = COUNT_S) -> None:
+        """Count n..1 on a black screen, then run `fn`. Immediate when headless."""
+        if self._instant:
+            fn()
+        else:
+            self._count = [fn, step, n * step]
+
+    def _tick_count(self, dt: float, events) -> None:
+        pg = self.pg
+        for ev in events:
+            if ev.type == pg.QUIT:
+                self.running = False
+                return
+            if ev.type == pg.VIDEORESIZE:
+                self.screen = pg.display.set_mode((ev.w, ev.h), pg.RESIZABLE)
+                self.disp.resize(ev.w, ev.h)
+        fn, step, left = self._count
+        left = max(0.0, left - dt)
+        self._count[2] = left
+        n = max(1, math.ceil(left / step))
+        frac = 1.0 - (left % step) / step        # 0 at the start of a count, 1 at its end
+        self.screen.fill((0, 0, 0))
+        self.ui.begin(self.screen, self.mouse)
+        self.ui.text("TRAINING", 320, 128, 11, C.TEXT_DIM, align="center", shadow=False)
+        self.ui.text(str(n), 320, 190, 34 + 10 * (1.0 - frac), C.GOLD,
+                     align="center", valign="middle", shadow=False)
+        pg.display.flip()
+        if left <= 0.0:
+            self._count = None
+            fn()
+
+    def _tick_defer(self, dt: float, events) -> None:
+        pg = self.pg
+        for ev in events:
+            if ev.type == pg.QUIT:
+                self.running = False
+                return
+            if ev.type == pg.VIDEORESIZE:
+                self.screen = pg.display.set_mode((ev.w, ev.h), pg.RESIZABLE)
+                self.disp.resize(ev.w, ev.h)
+        fn, total, left = self._defer
+        left = max(0.0, left - dt)
+        self._defer[2] = left
+        self.draw()
+        ov = pg.Surface(self.screen.get_size(), pg.SRCALPHA)
+        ov.fill((0, 0, 0, max(0, min(255, int(255 * (1.0 - left / total))))))
+        self.screen.blit(ov, (0, 0))
+        pg.display.flip()
+        if left <= 0.0:
+            self._defer = None
+            fn()
 
     # ------------------------------------------------------------ generic menu input
     def _menu_nav(self, ev, n: int) -> int | None:
@@ -156,6 +284,10 @@ class CampaignApp:
                 self.sel = (self.sel + 1) % n
             elif ev.key in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_SPACE):
                 return self.sel
+        elif ev.type == pg.MOUSEMOTION:
+            act = self.ui.click(ev.pos)
+            if isinstance(act, int) and 0 <= act < n:
+                self.sel = act          # highlight follows the cursor
         elif ev.type == pg.MOUSEBUTTONDOWN and ev.button == 1:
             act = self.ui.click(ev.pos)
             if isinstance(act, int):
@@ -189,9 +321,12 @@ class CampaignApp:
                 st, _ = game.read_save()
                 self.start_campaign(Campaign(st, saver=self.saver))
         elif item == "Training":
-            from .app import App
-            self.lab = App(seed=self.seed or 0)
-            self.scene = "training"
+            def open_lab() -> None:
+                from .app import App
+                self.lab = App(seed=self.seed or 0)
+                self.scene = "training"
+                self._lab_in = 0.0 if self._instant else LABIN_S
+            self.defer(open_lab)
         elif item in ("Settings", "Credits"):
             self.scene, self.sel = item.lower(), 0
         else:
@@ -900,6 +1035,12 @@ class CampaignApp:
             ui.button(200, 184, 100, 18, "Confirm [Enter]", action="confirm_yes", size=6)
             ui.button(340, 184, 100, 18, "Cancel [Esc]", action="confirm_no", size=6)
 
+    def _draw_selector(self, x: float, y0: float, w: float, h: float, step: float) -> None:
+        """Accent bar that slides to the selected row, drawn behind the buttons."""
+        y = y0 + self._sel_f * step
+        self.ui.rect(x - 4, y - 2, w + 8, h + 4, C.GOLD, alpha=34, radius=3)
+        self.ui.rect(x - 4, y - 2, 2.5, h + 4, C.GOLD, alpha=170, radius=1)
+
     # ---- scenes
     def draw_home(self) -> None:
         ui = self.ui
@@ -907,6 +1048,7 @@ class CampaignApp:
         ui.text("CROWN OF THE THREE HANDS", 320, 40, 20, C.GOLD, align="center")
         for i, d in enumerate((Discipline.DEFENSE, Discipline.MAGIC, Discipline.WEAPON)):
             ui.glyph(d, 260 + i * 60, 90, 10)
+        self._draw_selector(240, 120, 160, 20, 24)
         for i, it in enumerate(HOME_ITEMS):
             enabled = it != "Continue" or self.continue_ok or self.save_status == "corrupt"
             label = it
@@ -921,7 +1063,6 @@ class CampaignApp:
             ui.text(f"Crowns claimed: {len(comps)}  (" + ", ".join(
                 sorted({c['route'].title() for c in comps})) + ")", 320, 300, 6, C.GOLD,
                 align="center")
-        ui.text(f"Save: {game.save_path()}", 320, 340, 4.5, C.TEXT_DIM, align="center")
 
     def draw_confirm_new(self) -> None:
         ui = self.ui
@@ -936,13 +1077,17 @@ class CampaignApp:
         routes = content.story()["routes"]
         ui.text("Choose your covenant (permanent for this run)", 320, 16, 10, C.GOLD,
                 align="center")
+        from .equipment import Discipline
+        route_glyph = {"kharos": Discipline.DEFENSE, "veyra": Discipline.MAGIC,
+                       "syth": Discipline.WEAPON}      # unblessed: no discipline -> ring
         for i, r in enumerate(ROUTE_ORDER):
             x = 14 + i * 156
             sel = i == self.sel
             ui.button(x, 40, 148, 250, "", action=i, selected=sel)
-            ui.text(routes[r]["name"], x + 74, 48, 6.5, C.GOLD if sel else C.TEXT,
+            ui.glyph(route_glyph.get(r), x + 74, 62, 9)
+            ui.text(routes[r]["name"], x + 74, 80, 6.5, C.GOLD if sel else C.TEXT,
                     align="center")
-            yy = ui.para(ROUTE_SUMMARY[r], x + 6, 64, 136, 5.5, C.TEXT)
+            yy = ui.para(ROUTE_SUMMARY[r], x + 6, 96, 136, 5.5, C.TEXT)
             ui.para(content.story()["routes"][r]["choose"], x + 6, yy + 8, 136, 5, C.TEXT_DIM)
         ui.para("All covenants can finish the campaign; no purchase or relic is required.",
                 30, 298, 580, 6, C.TEXT_DIM)
@@ -954,13 +1099,23 @@ class CampaignApp:
         ui.dim(200)
         ui.text("SETTINGS", 320, 60, 12, C.GOLD, align="center")
         rows = self.setting_rows()
+        self._draw_selector(220, 100, 200, 20, 24)
         for i, (label, key) in enumerate(rows):
             ui.button(220, 100 + i * 24, 200, 20, f"{label}: {'On' if self.settings.get(key) else 'Off'}",
                       action=i, selected=i == self.sel)
         ui.button(220, 100 + len(rows) * 24, 200, 20, "Back", action=len(rows),
                   selected=self.sel == len(rows))
-        ui.para("Settings are stored separately from saves. Audio is not implemented in V1.",
-                200, 210, 240, 5.5)
+        y = 100 + (len(rows) + 1) * 24 + 14
+        for ln in ui.wrap("Settings are stored separately from saves. "
+                          "Audio is not implemented in V1.", 300, 5.5):
+            ui.text(ln, 320, y, 5.5, C.TEXT_DIM, align="center", shadow=False)
+            y += 8
+        y += 10
+        ui.text("Save file", 320, y, 5.5, C.TEXT_DIM, align="center", shadow=False)
+        y += 9
+        for ln in ui.wrap(str(game.save_path()), 460, 4.5):
+            ui.text(ln, 320, y, 4.5, C.TEXT_DIM, align="center", shadow=False)
+            y += 7
 
     def draw_credits(self) -> None:
         ui = self.ui

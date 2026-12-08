@@ -18,11 +18,17 @@ Input-consumption design (short / long frames):
 from __future__ import annotations
 
 import argparse
+import math
 import os
 
 from . import config as C
 from .equipment import (ARCANE_BOLT, KITE_SHIELD, RUNE_GLYPH, WEAPONS, Discipline, Loadout)
 from .sim import Arena, Command
+
+# --- round-start countdown -------------------------------------------------
+COUNT_N = 3           # counts before the duel begins
+COUNT_S = 0.6         # seconds per count
+GO_S = 0.35           # "GO!" flash after the last count
 
 WEAPON_KEYS = ("swift", "heavy")
 MODES = ("Player vs Rival", "Spectate: Rival vs Rival")
@@ -65,6 +71,8 @@ class App:
         self.pillars = pillars
         self.setup_row = 0
         self.scene = "setup"
+        self._count = None     # [step, counts_left, go_left] while counting in
+        self._instant = os.environ.get("SDL_VIDEODRIVER") == "dummy"
         self.arena: Arena | None = None
         self.controllers: dict = {}
         self.paused = False
@@ -91,6 +99,40 @@ class App:
     def loadouts(self) -> tuple[Loadout, Loadout]:
         return (Loadout.of(WEAPON_KEYS[self.weapon_idx]),
                 Loadout.of(WEAPON_KEYS[self.rival_weapon_idx]))
+
+    def begin_round(self) -> None:
+        """Start the round, then count in over the frozen arena."""
+        self.start_round()
+        if not self._instant:
+            self._count = [COUNT_S, COUNT_N * COUNT_S, GO_S]
+
+    def _tick_count(self, dt: float, events) -> None:
+        pg = self.pg
+        for ev in events:
+            if ev.type == pg.QUIT:
+                self.running = False
+                return
+            if ev.type == pg.VIDEORESIZE:
+                self.screen = pg.display.set_mode((ev.w, ev.h), pg.RESIZABLE)
+                self.disp.resize(ev.w, ev.h)
+        step, left, go_left = self._count
+        self.draw()                      # arena is drawn; update_* is NOT called, so it is frozen
+        if left > 0.0:
+            left = max(0.0, left - dt)
+            self._count[1] = left
+            n = max(1, math.ceil(left / step))
+            grow = 1.0 - (left % step) / step
+            self.ui.text(str(n), 320, 150, 34 + 12 * (1.0 - grow), C.GOLD,
+                         align="center", valign="middle", shadow=False)
+        else:
+            go_left = max(0.0, go_left - dt)
+            self._count[2] = go_left
+            self.ui.text("GO!", 320, 150, 30, C.GOLD, align="center", valign="middle",
+                         shadow=False)
+            if go_left <= 0.0:
+                self._count = None
+                self.clear_input()
+        pg.display.flip()
 
     def start_round(self) -> None:
         from .rival import RivalController
@@ -193,6 +235,9 @@ class App:
 
     def frame(self, dt: float, events) -> None:
         pg = self.pg
+        if self._count is not None:
+            self._tick_count(dt, events)
+            return
         self.mouse = pg.mouse.get_pos()
         for ev in events:
             if ev.type == pg.QUIT:
@@ -234,7 +279,7 @@ class App:
                 self.change_setting(self.setup_row, 1)
             elif ev.key in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_SPACE):
                 if self.setup_row == 5 or ev.key != pg.K_SPACE:
-                    self.start_round()
+                    self.begin_round()
             elif ev.key == pg.K_ESCAPE:
                 self.running = False
         elif ev.type == pg.MOUSEBUTTONDOWN and ev.button == 1:
@@ -242,7 +287,7 @@ class App:
             if act is None:
                 return
             if act == "start":
-                self.start_round()
+                self.begin_round()
             else:
                 row, value = act
                 self.setup_row = row
