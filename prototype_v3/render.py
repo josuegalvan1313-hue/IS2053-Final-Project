@@ -13,7 +13,18 @@ import pygame
 
 from . import config as C
 from . import item_icons
+from .player_text import data as _text
 from .ui import Display, UI, shade
+
+
+def B(state: str) -> str:
+    """State badge label (PKG-004 copy)."""
+    return _text()["state_badges"][state]
+
+
+def F(kind: str, **kw) -> str:
+    """Floating combat feedback label (PKG-004 copy)."""
+    return _text()["feedback"][kind].format(**kw)
 
 # feedback colours
 COL_HIT = (0xF4, 0xF0, 0xE8)
@@ -47,24 +58,27 @@ def state_badge(f) -> tuple[str, tuple]:
     """Short readable state label + colour for a sim.Fighter."""
     st = f.state
     if st == "ko":
-        return "KO", COL_KO
+        return B("ko"), COL_KO
     if st == "stagger":
-        return "EXPOSED", COL_EXPOSED
+        return B("stagger"), COL_EXPOSED
     if st == "hitstun":
-        return "HITSTUN", COL_HIT
+        return B("hitstun"), COL_HIT
     if st == "dash":
-        return "DASH", COL_DODGE
+        return B("dash"), COL_DODGE
     if st == "guard":
-        return ("PARRY!", COL_PARRY) if f.parry_timer > 0 else ("GUARD", C.ROCK_COL)
+        # "PARRY!" is kept for a parry that actually happened (the parry event);
+        # the badge only says the window is open.
+        return ((B("parry_window"), COL_PARRY) if f.parry_timer > 0
+                else (B("guard"), C.ROCK_COL))
     if st == "weapon:windup":
-        return "WINDUP", (0xFF, 0xB0, 0x60)
+        return B("weapon:windup"), (0xFF, 0xB0, 0x60)
     if st == "weapon:active":
-        return "ACTIVE", (0xFF, 0x70, 0x60)
+        return B("weapon:active"), (0xFF, 0x70, 0x60)
     if st in ("weapon:recovery", "spell:recovery"):
-        return "RECOVERY", C.TEXT_DIM
+        return B("weapon:recovery"), C.TEXT_DIM
     if st == "spell:windup":
-        return "CASTING", C.PAPER_COL
-    return "READY", C.TEXT_DIM
+        return B("spell:windup"), C.PAPER_COL
+    return B("default"), C.TEXT_DIM
 
 
 class Particle:
@@ -126,41 +140,41 @@ class WorldRenderer:
                 if key in chip_keys:
                     chip_keys.discard(key)        # shown as CHIP by the block event
                     continue
-                self.say(f, f"HIT {ev['damage']:.0f}", COL_HIT, 8)
+                self.say(f, F("hit", damage=f"{ev['damage']:.0f}"), COL_HIT, 8)
                 self.burst(f.x, f.y, team_col(ev["attacker"].team), 8, 80)
             elif k == "block":
                 f = ev["fighter"]
-                self.say(f, f"BLOCKED -{ev['guard_damage']:.0f} guard", COL_BLOCK, 6)
+                self.say(f, F("block", guard_damage=f"{ev['guard_damage']:.0f}"), COL_BLOCK, 6)
                 if ev.get("chip", 0) > 0:
-                    self.say(f, f"CHIP {ev['chip']:.0f}", COL_CHIP, 6, dy=-9)
+                    self.say(f, F("chip", damage=f"{ev['chip']:.0f}"), COL_CHIP, 6, dy=-9)
                 self.burst(f.x + math.cos(f.facing) * 12, f.y + math.sin(f.facing) * 12,
                            C.ROCK_COL, 6, 60, 0.3)
             elif k == "parry":
                 f = ev["fighter"]
-                self.say(f, "PARRY!", COL_PARRY, 10, 1.1)
+                self.say(f, F("parry"), COL_PARRY, 10, 1.1)
                 self.flashes.append([f.x, f.y - 9, 20, COL_PARRY, 0.25, 0.25])
                 self.burst(f.x, f.y, COL_PARRY, 14, 110)
             elif k == "guard_break":
                 f = ev["fighter"]
-                self.say(f, "GUARD BREAK", COL_BREAK, 9, 1.2)
+                self.say(f, F("guard_break"), COL_BREAK, 9, 1.2)
                 self.burst(f.x, f.y, C.ROCK_COL, 16, 120, 0.6, 2.0)
             elif k == "interrupted":
                 f = ev["fighter"]
-                self.say(f, "INTERRUPTED", COL_INTERRUPT, 8, 1.1, dy=-9)
+                self.say(f, F("interrupted"), COL_INTERRUPT, 8, 1.1, dy=-9)
                 self.burst(f.x, f.y, C.PAPER_COL, 10, 70)
             elif k == "armor":
                 f = ev["fighter"]
-                self.say(f, "ARMOR", (0xB8, 0xC4, 0xD8), 7, 0.8, dy=-9)
+                self.say(f, F("armor"), (0xB8, 0xC4, 0xD8), 7, 0.8, dy=-9)
                 self.burst(f.x, f.y, (0xB8, 0xC4, 0xD8), 6, 50, 0.3)
             elif k == "dodge":
-                self.say(ev["fighter"], "DODGE", COL_DODGE, 7)
+                self.say(ev["fighter"], F("dodge"), COL_DODGE, 7)
             elif k == "whiff":                       # V0.3.1: empty swings are visible
-                self.say(ev["fighter"], "MISS", C.TEXT_DIM, 6, 0.6, dy=-9)
+                self.say(ev["fighter"], F("whiff"), C.TEXT_DIM, 6, 0.6, dy=-9)
             elif k == "exposed":
-                self.say(ev["fighter"], "EXPOSED", COL_EXPOSED, 8, 1.0, dy=-18)
+                self.say(ev["fighter"], F("exposed"), COL_EXPOSED, 8, 1.0, dy=-18)
             elif k == "ko":
                 f = ev["fighter"]
-                self.say(f, "KO", COL_KO, 12, 1.6, dy=-10)
+                self.say(f, F("ko"), COL_KO, 12, 1.6, dy=-10)
                 self.burst(f.x, f.y, COL_KO, 24, 130, 0.8, 2.0)
             elif k == "glyph_fire":
                 self.flashes.append([ev["x"], ev["y"], 30, C.PAPER_COL, 0.3, 0.3])
@@ -457,7 +471,7 @@ class WorldRenderer:
         for f in arena.fighters:
             label, col = state_badge(f)
             sx, sy = disp.world_to_screen(f.x, f.y - 33)
-            if label != "READY":
+            if label != B("default"):
                 ui.text_at(label, sx, sy, 6, col)
             nx, ny = disp.world_to_screen(f.x, f.y + 9)
             ui.text_at(f.name, nx, ny, 5, team_col(f.team))

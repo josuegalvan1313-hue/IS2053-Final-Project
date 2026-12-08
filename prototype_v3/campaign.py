@@ -21,6 +21,7 @@ from .game import GameState
 from .rival import RivalController
 from .sim import Command
 from . import groups
+from .player_text import encounter_name, t as T
 from .world import BossDirector, WorldArena, make_fighter
 
 HUT_RADIUS = content.campaign()["service_huts"]["radius"]
@@ -100,31 +101,33 @@ class Campaign:
     def use_tonic(self) -> tuple[bool, str]:
         s = self.state
         if s.carried_tonics <= 0:
-            return False, "You have no tonics."
+            return False, T("transactions.no_tonic")
         if self.player.hp >= s.max_hp:
-            return False, "Already at full health."
+            return False, T("transactions.full_hp")
         amount = float(content.campaign()["shop"]["heal_amount"])
         s.carried_tonics -= 1
         self.regen += amount
         self.regen_rate = amount / TONIC_HEAL_S
-        return True, (f"Tonic: +{amount:.0f} HP over {TONIC_HEAL_S:.0f}s - "
-                      f"taking damage stops it ({s.carried_tonics} left).")
+        # shown: this tonic's nominal heal, capped by the missing health
+        shown = min(amount, s.max_hp - self.player.hp)
+        return True, T("transactions.tonic_use", amount=f"{shown:.0f}",
+                       carried=s.carried_tonics)
 
     def rest(self) -> tuple[bool, str]:
         s = self.state
         shop = content.campaign()["shop"]
         if s.map_id in s.rested:
-            return False, "You already rested in this area."
+            return False, T("transactions.rest_used")
         if self.player.hp >= s.max_hp:
-            return False, "Already at full health."
+            return False, T("transactions.full_hp")
         if s.gold < shop["rest_price"]:
-            return False, "Not enough gold."
+            return False, T("transactions.gold")
         s.gold -= shop["rest_price"]
         s.rested.append(s.map_id)
         healed = min(float(shop["rest_amount"]), s.max_hp - self.player.hp)
         self.player.hp += healed
         s.hp = self.player.hp
-        return True, f"Rested: +{healed:.0f} HP."
+        return True, T("transactions.rest", healed=f"{healed:.0f}")
 
     # ---- heal over time ------------------------------------------------
     def _tick_regen(self, dt: float) -> None:
@@ -142,7 +145,7 @@ class Campaign:
     def interrupt_regen(self) -> None:
         if self.regen > 0.0:
             self.regen = 0.0
-            self.toast("Healing interrupted!")
+            self.toast(T("transactions.tonic_interrupted"))
 
     def refresh_loadout(self) -> None:
         p = self.player
@@ -187,11 +190,12 @@ class Campaign:
         lines = content.story()["divine_choice"]
         if s.route != "unblessed":
             self.say(lines[s.route])
+            self.toast(T("objective.god_auto"))
             self.choose_god(fin[s.route])
             return
         for r in ("kharos", "veyra", "syth"):
             self.say(lines[r])
-        self.script.append(("choice", "Which hand must answer for its oath?",
+        self.script.append(("choice", T("objective.god_choice"),
                             [(content.enemy(g)["name"], (lambda g=g: self.choose_god(g)))
                              for g in fin["unblessed"]]))
 
@@ -201,7 +205,7 @@ class Campaign:
             return
         s.final_god = god
         s.set_flag("final_selected")
-        self.toast(f"{content.enemy(god)['name']} will answer.")
+        self.toast(T("objective.god_selected", god=content.enemy(god)["name"]))
         self.save()
 
     # ------------------------------------------------------------ update
@@ -266,8 +270,9 @@ class Campaign:
             missing = [e for e in m.get("encounters", []) if e.get("required")
                        and e["id"] not in s.cleared]
             if missing:
-                if not any(t[0].startswith("The seal") for t in self.toasts):
-                    self.toast(f"The seal holds: defeat {missing[0]['name']}.")
+                msg = T("objective.exit_locked", name=encounter_name(missing[0]))
+                if not any(t[0] == msg for t in self.toasts):
+                    self.toast(msg)
             elif m.get("kind") != "divine":
                 self.leave_map()
 
@@ -275,7 +280,7 @@ class Campaign:
         s = self.state
         if not s.claim_gold(t["id"], t["gold"]):
             return
-        self.toast(f"+{t['gold']} gold")
+        self.toast(T("objective.treasure", gold=t["gold"]))
         for lore in content.story()["lore_pickups"]:
             if lore["floor"] == self.map["id"] and math.hypot(
                     lore["position"][0] - t["position"][0],
@@ -289,8 +294,9 @@ class Campaign:
         m = self.map
         if m.get("kind") == "exploration" and s.set_flag(f"heal:{m['id']}"):
             heal = content.campaign()["recovery"]["floor_clear_heal"]
+            before = self.player.hp
             self.player.hp = min(s.max_hp, self.player.hp + heal)
-            self.toast(f"Floor cleared: +{heal} HP")
+            self.toast(T("objective.area_recovery", healed=f"{self.player.hp - before:.0f}"))
         s.hp = self.player.hp
         nxt = s.floor + 1
         if nxt >= len(content.floors()):
@@ -355,7 +361,7 @@ class Campaign:
             if line:
                 self.say([line])
             else:
-                self.toast(f"{enc['name']}: {data['name']}")
+                self.toast(T("objective.boss", name=data["name"]))
 
     # ------------------------------------------------------------ groups (PKG-002)
     @property
@@ -384,7 +390,8 @@ class Campaign:
         if line:
             self.say([line])
         else:
-            self.toast(f"{enc['name']}: {self.group_total} foes")
+            self.toast(T("objective.group_toast", name=encounter_name(enc),
+                         total=self.group_total))
 
     def _spawn_pending(self, first: bool = False) -> None:
         """Spawn waiting members while below max_alive and legal space exists. Members
@@ -468,7 +475,7 @@ class Campaign:
         s.cleared.append(enc["id"])
         story = content.story()
         if enc.get("gold") and s.claim_gold(f"gold:{enc['id']}", enc["gold"]):
-            self.toast(f"Victory: +{enc['gold']} gold")
+            self.toast(T("objective.reward", gold=enc["gold"]))
         if enc.get("final"):
             self._final_victory()
             return
@@ -477,8 +484,10 @@ class Campaign:
             s.guardians += 1
             if s.set_flag(f"guardian_heal:{mid}"):
                 heal = content.campaign()["recovery"]["guardian_clear_heal"]
+                before = self.player.hp
                 self.player.hp = min(s.max_hp, self.player.hp + heal)
-                self.toast(f"Guardian defeated: +{heal} HP")
+                self.toast(T("objective.guardian_recovery",
+                             healed=f"{self.player.hp - before:.0f}"))
             self.say(story["floors"].get(mid, {}).get("clear"))
             rank = enc.get("rank")
             route = story["routes"][s.route]
@@ -486,18 +495,22 @@ class Campaign:
                 if s.route != "unblessed":
                     s.rank = max(s.rank, rank)
                     w.covenant = (s.route, s.rank)
-                    self.toast(f"Covenant rank {s.rank}")
+                    self.toast(T("hud.rank", rank=s.rank))
                 self.say([route[f"rank{rank}"]], route["name"].split(" ")[0])
+                if s.route != "unblessed":
+                    # the patron's line, then one short page saying what changed
+                    self.say([T(f"covenants.{s.route}.rank{rank}")])
             if mid == "ilyan_arena" and s.set_flag("doubt"):
                 self.say([route["doubt"]])
             relic = enc.get("relic")
             if relic and s.route == "unblessed" and relic not in s.claimed \
                     and relic not in s.declined:
                 self.say(story["relic_dialogue"].get(relic))
+                self.say([T("objective.relic_warning")])
                 name = gear.item_name(relic)
-                self.script.append(("choice", f"Claim {name}?", [
-                    (f"Claim {name}", lambda r=relic: self._claim(r)),
-                    ("Decline", lambda r=relic: self._decline(r))]))
+                self.script.append(("choice", T("objective.relic_choice", name=name), [
+                    (T("objective.claim"), lambda r=relic: self._claim(r)),
+                    (T("objective.decline"), lambda r=relic: self._decline(r))]))
         self.save()
 
     def _claim(self, relic: str) -> None:
@@ -507,7 +520,7 @@ class Campaign:
 
     def _decline(self, relic: str) -> None:
         self.state.decline_relic(relic)
-        self.toast("Declined.")
+        self.toast(T("transactions.relic_declined"))
         self.save()
 
     def _final_victory(self) -> None:
@@ -556,9 +569,9 @@ class Campaign:
             return target[1]
         if target[1] == "archivist":
             self.script.append(("choice", "The Archivist", [
-                ("Talk", self._archivist_talk),
-                ("The Lantern Lessons (tutorial)", self.start_tutorial),
-                ("Leave", lambda: None)]))
+                (T("dialogue.archivist_talk"), self._archivist_talk),
+                (T("dialogue.archivist_training"), self.start_tutorial),
+                (T("dialogue.archivist_leave"), lambda: None)]))
         else:
             story = content.story()
             self.say(story["floors"]["sanctum"]["boss"])
@@ -625,5 +638,5 @@ class Campaign:
         self.state.gold = self.tut_gold
         if completed:
             self.state.tutorial_done = True
-            self.toast("Lantern Lessons complete.")
+            self.toast(T("dialogue.tutorial_complete"))
         self.save()

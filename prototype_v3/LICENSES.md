@@ -45,9 +45,13 @@ Files used so far:
 | `item204.png` | Boulder Wall (`wall`) |
 | `item422.png` | Healing Tonic (`tonic`) |
 
-Credit to Glionox is given in this file.
+Credit to Glionox is given in this file and on the in-game credits screen.
 
-## Dungeon tiles (map floors and walls)
+*Checked 2026-12-08 (PKG-006) against https://glionox.itch.io/items16: the
+page's "Licence:" list is word for word the four lines quoted above. Credit is
+appreciated, not required. Only the six icons above are in the repository.*
+
+## Dungeon tiles (map floors, walls, decorations and fire)
 
 - **Pack:** Free 2D Top Down Pixel Dungeon Asset Pack
 - **Author:** CraftPix / Free Game Assets
@@ -78,7 +82,7 @@ files useable to another end user", and does not say whether a public source
 repository counts; the ban on distributing source files appears only in the
 premium section (1.1.3), not the free one.
 
-Only the two sheets the game actually draws from are included. The pack's
+Only the four sheets the game actually draws from are included. The pack's
 PSD sources, Tiled project files and remaining sheets are not.
 
 Files used:
@@ -87,15 +91,32 @@ Files used:
 |------|----------|
 | `walls_floor.png` | map floor slabs and wall bricks |
 | `decorative_cracks_floor.png` | scattered floor cracks and grime |
+| `Objects.png` | decorations: crates, barrels and pots (`decor.py`) |
+| `fire_animation.png` | animated wall torches and floor braziers (`decor.py`) |
 
-Only these two sheets are included; the pack's PSD sources, Tiled files and
-other sheets are not.
+All four live in `prototype_v3/assets/dungeon/`.
+
+*Checked 2026-12-08 (PKG-006) against https://craftpix.net/file-licenses/:
+the clauses quoted above are 2.1.1, 2.1.2, the attribution line and 2.2.1 of
+"2. FREEBIE PRODUCTS", unchanged. The page also says:*
+- *2.1.3 "You can sell and distribute games with our assets."*
+- *2.2.1 continues: "An app that allows the user to save or export a modified
+  version of the artwork itself is not fine."*
+- *3.1.1 (section "3. USING FOR AI", free and premium): the assets "may not be
+  used, in whole or in part, for the purposes of training, fine-tuning,
+  developing, testing, validating, or improving any artificial intelligence
+  (AI), machine learning (ML), deep learning, generative AI, or similar
+  systems or technologies."*
+
+*The itch.io page (now titled "Free Top-Down Pixel Dungeon Level Game Assets",
+"Original: Free 2D Top-Down Pixel Dungeon Asset Pack") states no licence of its
+own. The public-repository question in the note above is still open.*
 
 ## Music
 
 - **Pack:** xDeviruchi - 16 bit Fantasy & Adventure (2025)
-- **Composer:** xDeviruchi
-- **Source:** itch.io
+- **Composer:** Marllon Silva (xDeviruchi)
+- **Source:** https://xdeviruchi.itch.io/16-bit-fantasy-adventure-music-pack
 - **Licence:** the pack ships `DOCUMENTATION & LICENSE.pdf`. Per the pack's
   terms, the music may be used and shipped with the game provided the whole
   soundtrack is not redistributed. This project uses 12 of the pack's 22
@@ -114,6 +135,23 @@ Tracks used, and where:
 | `battle3.ogg` | 13 - Decisive Battle 1 - Don't Be Afraid | fights |
 | `final.ogg` | 21 - Final Battle - For Love | the god fight in the sanctum |
 | `credits.ogg` | 22 - The Final of The Fantasy | ending and credits |
-| `victory.ogg` | 06 - Victory! | encounter won |
-| `defeat.ogg` | 18 - Never Give Up | run lost |
+| `victory.ogg` | 06 - Victory! | victory screen after the final fight |
+| `defeat.ogg` | 18 - Never Give Up | defeat screen after a lost fight |
 | `training.ogg` | 16 - The Calm Before The Storm | training mode |
+
+*Checked 2026-12-08 (PKG-006) against the pack page above. It confirms 22
+tracks and gives this summary ("TL;DR License"), quoted:*
+- *"Can be used in commercial and non-commercial projects"*
+- *"Minor edits allowed, including looping, trimming, fades and syncing"*
+- *"No redistribution, resale, OST releases, AI training or blockchain and
+  crypto-related use"*
+- *"No claiming authorship or ownership of the music"*
+- *"Credits are not mandatory, but highly appreciated. Music by Marllon Silva
+  (xDeviruchi)"*
+
+*The full "COMPLETE DOCUMENTATION & LICENSE" is a Google Drive PDF that could
+not be opened from the checking session, so the summary in the Licence line
+above (Chris's reading of that PDF) was not re-checked word for word. The game
+credits the music as "Music by Marllon Silva (xDeviruchi)". Whether keeping
+the twelve OGG files in a public repository counts as "redistribution" is the
+same open question as for the dungeon art.*

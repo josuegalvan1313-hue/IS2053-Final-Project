@@ -33,6 +33,26 @@ GO_S = 0.35           # "GO!" flash after the last count
 WEAPON_KEYS = ("swift", "heavy")
 MODES = ("Player vs Rival", "Spectate: Rival vs Rival")
 PAUSE_ITEMS = ("Resume", "Restart round", "Back to setup", "Screen shake", "Hit-stop", "Quit")
+# Display labels (PKG-004 copy) for PAUSE_ITEMS; the identities above pick the action.
+PAUSE_LABEL_KEYS = ("resume", "restart", "setup", "shake", "hitstop", "exit")
+
+
+def TT(key: str, **kw) -> str:
+    """Training copy (content/player_text.json, section "training")."""
+    from .player_text import t
+    return t("training." + key, **kw)
+
+
+def TT_hud(key: str) -> str:
+    from .player_text import t
+    return t("hud." + key)
+
+
+def weapon_label(w) -> str:
+    """Display-only alias (Wayfarer's Sword / Granite Hammer); Weapon.name and
+    WEAPON_BY_NAME, which the AI uses, are unchanged."""
+    from .player_text import data
+    return data()["training"]["display_aliases"].get(w.key, w.name)
 # V0.3.1 presentation hit-stop: a short, bounded pause of WALL-CLOCK stepping after impacts.
 # The fixed-step simulation sequence is unchanged (determinism kept) and pending input
 # edges stay pending until a step consumes them.
@@ -127,7 +147,7 @@ class App:
         else:
             go_left = max(0.0, go_left - dt)
             self._count[2] = go_left
-            self.ui.text("GO!", 320, 150, 30, C.GOLD, align="center", valign="middle",
+            self.ui.text(TT("countdown")[-1], 320, 150, 30, C.GOLD, align="center", valign="middle",
                          shadow=False)
             if go_left <= 0.0:
                 self._count = None
@@ -470,13 +490,15 @@ class App:
     def draw_setup(self) -> None:
         ui = self.ui
         ui.text("CROWN OF THE THREE HANDS", 320, 8, 14, C.GOLD, align="center")
-        ui.text(f"Combat Lab {C.VERSION} — equipment-driven duels", 320, 26, 8, C.TEXT_DIM, align="center")
+        ui.text(f"{TT('subtitle')} ({C.VERSION})", 320, 26, 8, C.TEXT_DIM, align="center")
         rows = [
-            ("Mode", [m for m in MODES], self.mode),
-            ("Your weapon", [WEAPONS[k].name for k in WEAPON_KEYS], self.weapon_idx),
-            ("Rival weapon", [WEAPONS[k].name for k in WEAPON_KEYS], self.rival_weapon_idx),
-            ("Rival personality", [p.title() for p in self.personalities], self.personality_idx),
-            ("Pillars", ["Off", "On"], int(self.pillars)),
+            (TT("mode"), [m for m in MODES], self.mode),
+            (TT("player_weapon"), [weapon_label(WEAPONS[k]) for k in WEAPON_KEYS],
+             self.weapon_idx),
+            (TT("rival_weapon"), [weapon_label(WEAPONS[k]) for k in WEAPON_KEYS],
+             self.rival_weapon_idx),
+            (TT("personality"), [p.title() for p in self.personalities], self.personality_idx),
+            (TT("pillars"), ["Off", "On"], int(self.pillars)),
         ]
         y = 44
         for r, (label, options, cur) in enumerate(rows):
@@ -487,7 +509,7 @@ class App:
                 ui.button(100 + i * (bw + 4), y, bw, 15, opt, action=(r, i), size=6.5,
                           selected=(i == cur), accent=C.GOLD if sel else C.WALL_TOP)
             y += 20
-        ui.button(260, y + 2, 120, 18, "Start  [Enter]", action="start", size=8,
+        ui.button(260, y + 2, 120, 18, TT("start"), action="start", size=8,
                   selected=self.setup_row == 5)
         # descriptions
         y += 26
@@ -497,30 +519,35 @@ class App:
         ui.glyph(Discipline.WEAPON, 20, y + 9, 4)
         ui.text("Scissors = WEAPONS", 28, y + 5, 6.5, C.SCISSORS_COL)
         yy = y + 16
+        from .player_text import data as text_data
+        items = text_data()["items"]
         for label, w in (("You", pw), ("Rival", rw)):
-            ui.text(f"{label}: {w.name}", 16, yy, 6.5, C.TEXT)
-            yy = ui.para(w.desc, 16, yy + 9, 288, 5.5)
-            stages = "  ".join(f"{s.name} {s.windup:.2f}/{s.active:.2f}/{s.recovery:.2f}s "
-                               f"{s.damage:.0f}dmg" for s in w.stages)
-            yy = ui.para(stages, 16, yy + 1, 288, 5, C.TEXT_DIM) + 3
+            ui.text(f"{label}: {weapon_label(w)}", 16, yy, 6.5, C.TEXT)
+            yy = ui.para(items.get(w.key, {}).get("description", w.desc), 16, yy + 9, 288, 5.5)
+            dmg = " / ".join(f"{s.damage:.0f}" for s in w.stages)
+            timing = "  ".join(f"{s.windup:.2f}/{s.active:.2f}/{s.recovery:.2f}"
+                               for s in w.stages)
+            yy = ui.para(TT("damage_line", damage_list=dmg), 16, yy + 1, 288, 5, C.TEXT_DIM)
+            yy = ui.para(f"{TT('timing_header')}: {timing}", 16, yy, 288, 5, C.TEXT_DIM) + 3
         pers = self.personalities[self.personality_idx]
         from .rival import PERSONALITIES
-        desc = PERSONALITIES[pers].get("desc", "")
-        ui.text(f"Rival personality: {pers.title()}", 16, yy + 2, 6, C.GOLD)
+        desc = text_data()["training"]["personalities"].get(
+            pers, PERSONALITIES[pers].get("desc", ""))
+        ui.text(f"{TT('personality')}: {pers.title()}", 16, yy + 2, 6, C.GOLD)
         ui.para(desc, 16, yy + 11, 288, 5.5)
         ui.panel(330, y, 300, 330 - y, accent=C.PAPER_COL)
         yy = y + 5
         ui.glyph(Discipline.DEFENSE, 340, yy + 4, 4)
         ui.text(f"Rock = DEFENSE: {KITE_SHIELD.name}", 348, yy, 6.5, C.ROCK_COL)
-        yy = ui.para(KITE_SHIELD.desc, 336, yy + 10, 288, 5.5) + 3
+        yy = ui.para(TT("training_shield"), 336, yy + 10, 288, 5.5) + 3
         ui.glyph(Discipline.MAGIC, 340, yy + 4, 4)
         ui.text("Paper = SPELLS", 348, yy, 6.5, C.PAPER_COL)
+        from .player_text import runtime_stats
         for sp in (ARCANE_BOLT, RUNE_GLYPH):
-            ui.text(f"{sp.name}  (cast {sp.windup:.2f}s, cooldown {sp.cooldown:.1f}s)", 336,
-                    yy + 10, 6, C.TEXT)
-            yy = ui.para(sp.desc, 336, yy + 19, 288, 5.5)
-        ui.para("Disciplines describe what equipment does, not damage elements: no target is "
-                "immune to anything.", 336, yy + 3, 288, 5.5, C.TEXT_DIM)
+            ui.text(f"{sp.name}  (cast {sp.windup:.2f}s)", 336, yy + 10, 6, C.TEXT)
+            yy = ui.para(items[sp.key]["description"], 336, yy + 19, 288, 5.5)
+            yy = ui.para(runtime_stats(sp.key), 336, yy, 288, 5, C.TEXT_DIM)
+        ui.para(TT("discipline_note"), 336, yy + 3, 288, 5.5, C.TEXT_DIM)
         ui.text("Up/Down row   Left/Right change   Enter start   Esc quit   (mouse works too)",
                 320, 340, 6, C.TEXT_DIM, align="center")
 
@@ -533,13 +560,12 @@ class App:
             self.draw_fighter_panel(f, 4 if f.fid == 0 else 324)
         # bottom hints
         if self.spectating:
-            hint = ("SPECTATING   Tab: slow-motion" + (" (ON)" if self.slowmo else "") +
-                    "   Space/Esc: pause   F3: hitboxes")
+            hint = TT("spectator") + (" (ON)" if self.slowmo else "")
         else:
-            hint = ("WASD move   Mouse aim   LMB attack   RMB/Shift hold guard (tap = parry)   "
-                    "Q Arcane Bolt   E Rune Glyph   Space dash   Esc pause   F3 hitboxes   F5 hit-stop")
+            hint = f"{TT('controls')} · {TT('alt_keys')} · {TT('debug')}"
         ui.rect(0, C.LOGICAL_H - C.WALL, C.LOGICAL_W, C.WALL, C.WALL_DARK, alpha=235)
-        ui.text(hint, 320, C.LOGICAL_H - 8, 5.5, C.TEXT, align="center", valign="middle")
+        ui.text(hint, 320, C.LOGICAL_H - 8, 4.5 if not self.spectating else 5.5, C.TEXT,
+                align="center", valign="middle")
         ui.text(f"{a.time:5.1f}s", C.LOGICAL_W - 6, C.LOGICAL_H - 8, 5.5, C.TEXT_DIM, align="right",
                 valign="middle")
 
@@ -549,7 +575,8 @@ class App:
         tc = team_col(f.team)
         ui.rect(x, 2, 4, 28, tc)
         ui.text(f.name, x + 8, 1.5, 6.5, tc)
-        ui.text(f.loadout.weapon.name, x + 8 + ui.width(f.name, 6.5) + 6, 2.5, 5.5, C.SCISSORS_COL)
+        ui.text(weapon_label(f.loadout.weapon), x + 8 + ui.width(f.name, 6.5) + 6, 2.5, 5.5,
+                C.SCISSORS_COL)
         label, col = state_badge(f)
         ui.text(label, x + 310, 1.5, 6.5, col, align="right")
         # HP
@@ -561,7 +588,7 @@ class App:
         if f.stagger > 0 and f.stagger_reason == "guard broken":
             gcol = (0x9A, 0x40, 0x30)
         ui.bar(x + 190, 11, 80, 5, gfrac, gcol)
-        ui.text("GUARD", x + 273, 10, 5.5, gcol)
+        ui.text(TT_hud("guard"), x + 273, 10, 5.5, gcol)
         # combo pips
         stages = f.loadout.weapon.stages
         cur = -1
@@ -587,7 +614,8 @@ class App:
         ui.text("DASH" if dash_ready else f"DASH {f.dash_cd:.1f}", sx + 2, 19.5, 5,
                 C.SCISSORS_COL if dash_ready else C.TEXT_DIM)
         if f.buffer is not None:
-            ui.text(f"queued: {f.buffer[0].replace('spell0', 'Q').replace('spell1', 'E')}",
+            ui.text(TT("next_input",
+                       input=f.buffer[0].replace("spell0", "Q").replace("spell1", "E")),
                     x + 310, 19.5, 5, C.GOLD, align="right")
 
     # ---- overlays
@@ -597,7 +625,7 @@ class App:
         ui.panel(220, 90, 200, 150, accent=C.GOLD)
         ui.text("PAUSED", 320, 98, 12, C.GOLD, align="center")
         for i, item in enumerate(PAUSE_ITEMS):
-            label = item
+            label = TT("pause." + PAUSE_LABEL_KEYS[i])
             if item == "Screen shake":
                 label += ": " + ("On" if self.renderer.shake_enabled else "Off")
             elif item == "Hit-stop":
@@ -612,12 +640,12 @@ class App:
         ui.dim(170)
         ui.panel(120, 60, 400, 230, accent=C.GOLD)
         if a.winner is None or a.winner < 0:
-            title, col = "DRAW", C.TEXT
+            title, col = TT("draw"), C.TEXT
         else:
             w = a.fighters[a.winner]
-            title, col = f"{w.name.upper()} WINS", team_col(w.team)
+            title, col = TT("winner", name=w.name.upper()), team_col(w.team)
         ui.text(title, 320, 68, 14, col, align="center")
-        ui.text(f"Time {a.time:.1f}s", 320, 88, 7, C.TEXT_DIM, align="center")
+        ui.text(TT("time", seconds=f"{a.time:.1f}"), 320, 88, 7, C.TEXT_DIM, align="center")
         keys = ("damage", "hits", "blocks", "parries", "guard_breaks", "interrupts", "dodges",
                 "casts", "whiffs", "attacks", "dashes")
         y = 104
@@ -631,8 +659,8 @@ class App:
                 txt = f"{v:.0f}" if isinstance(v, float) else str(v)
                 ui.text(txt, 260 + f.fid * 120, y, 6, C.TEXT, align="center")
             y += 11
-        ui.button(170, 262, 140, 18, "Rematch  [R]", action="rematch", size=7)
-        ui.button(330, 262, 140, 18, "Setup  [Enter]", action="setup", size=7)
+        ui.button(170, 262, 140, 18, TT("rematch"), action="rematch", size=7)
+        ui.button(330, 262, 140, 18, TT("setup"), action="setup", size=7)
 
 
 def main(argv: list[str] | None = None) -> int:

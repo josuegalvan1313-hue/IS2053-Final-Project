@@ -17,7 +17,8 @@ from . import config as C
 from . import content
 from . import decor
 from . import tileset
-from .render import WorldRenderer, team_col
+from .player_text import phase_title
+from .render import F, WorldRenderer, team_col
 from .ui import shade
 
 THEMES = {"slate": ((0x28, 0x2F, 0x3D), (0x56, 0x62, 0x76)),
@@ -50,7 +51,7 @@ class CampaignRenderer(WorldRenderer):
         rects = [(0, 0, w, 16), (0, h - 16, w, 16), (0, 0, 16, h), (w - 16, 0, 16, h)]
         rects += [tuple(o) for o in m.get("obstacles", [])]
         if tileset.available():
-            bg = self._dungeon_background(w, h, theme, rects)
+            bg = self._dungeon_background(w, h, theme, rects, m.get("id", ""))
             props, self.fires = decor.build(m, self._keep_clear(m))
             for picture, px, py in props:
                 bg.blit(picture, (px, py))
@@ -63,29 +64,45 @@ class CampaignRenderer(WorldRenderer):
         return bg
 
     def _keep_clear(self, m: dict) -> list:
-        """Places a decoration must not cover: doors, chests, shops, NPCs."""
+        """Places a decoration must not cover: doors, chests, shops, NPCs.
+
+        These are the same positions draw_campaign uses for each marker, so a
+        crate can never be painted over something the player has to find.
+        """
         points = [tuple(m["exit"])]
+        points.append((m["exit"][0], m["exit"][1] + 12))        # portal picture
         points += [tuple(t["position"]) for t in m.get("treasures", [])]
         points += [tuple(hut["position"]) for hut in m.get("huts", [])]
         points += [tuple(m.get("spawn", (0, 0)))]
         for enc in m.get("encounters", []):
             x, y, zw, zh = enc["zone"]
             points.append((x + zw / 2, y + zh / 2))
+        hub = content.campaign()["hub"]
+        if m.get("id") == hub.get("id"):
+            ax, ay = hub["archivist"]
+            points.append((ax, ay))                              # the Archivist
+            points.append((ax + 90, ay - 140))                   # training circle
+        if m.get("kind") == "divine":
+            from .campaign import WARDEN_POS
+            points.append(tuple(WARDEN_POS))                     # the Warden
+            points.append((m["size"][0] - 120, m["size"][1] // 2 + 8))   # the crown
         return points
 
-    def _dungeon_background(self, w, h, theme, rects) -> pygame.Surface:
+    def _dungeon_background(self, w, h, theme, rects, map_id="") -> pygame.Surface:
         """Draw the map out of 16x16 dungeon tiles.
 
         The floor is laid down first across the whole map, then a few cracks
         are sprinkled on it, then every wall rectangle is drawn on top. A wall
         is drawn in three parts so it looks solid: its first row is the lit
         top surface, its last row is brick with a shadow, and anything between
-        is plain brick.
+        is plain brick. The cracks are optional: if their sheet is missing the
+        floor is simply left clean.
         """
         bg = pygame.Surface((w, h))
         # The same seed every time, so a map looks identical each time you
-        # enter it instead of shuffling its cracks around.
-        rnd = random.Random(hash((w, h, theme)) & 0xFFFF)
+        # enter it instead of shuffling its cracks around. tileset.stable_seed
+        # does not change between runs the way Python's hash() of a string does.
+        rnd = random.Random(tileset.stable_seed("floor", map_id, w, h, theme))
         floor = tileset.floor()
         for y in range(0, h, tileset.TILE):
             for x in range(0, w, tileset.TILE):
@@ -93,7 +110,9 @@ class CampaignRenderer(WorldRenderer):
         for _ in range((w * h) // 9000):
             x = rnd.randrange(max(1, w // tileset.TILE)) * tileset.TILE
             y = rnd.randrange(max(1, h // tileset.TILE)) * tileset.TILE
-            bg.blit(tileset.decal(rnd), (x, y))
+            crack = tileset.decal(rnd)
+            if crack is not None:
+                bg.blit(crack, (x, y))
         for x0, y0, rw, rh in rects:
             rows = max(1, int(rh) // tileset.TILE)
             for ry in range(rows):
@@ -105,6 +124,8 @@ class CampaignRenderer(WorldRenderer):
                     part = "face"
                 for x in range(int(x0), int(x0 + rw), tileset.TILE):
                     piece = tileset.wall(part, rnd)
+                    if piece is None:
+                        continue
                     y = int(y0) + ry * tileset.TILE
                     bg.blit(piece, (x, y), (0, 0, min(tileset.TILE, x0 + rw - x),
                                             min(tileset.TILE, y0 + rh - y)))
@@ -286,25 +307,25 @@ class CampaignRenderer(WorldRenderer):
             k = ev.kind
             f = ev.get("fighter")
             if k == "ward":
-                self.say(f, "WARD", (180, 230, 255), 7)
+                self.say(f, F("ward"), (180, 230, 255), 7)
             elif k == "ward_break":
-                self.say(f, "WARD ABSORBED", (180, 230, 255), 7)
+                self.say(f, F("ward_break"), (180, 230, 255), 7)
                 self.burst(f.x, f.y, (180, 230, 255), 10, 80)
             elif k == "floor_pulse":
-                self.say(f, "FLOOR PULSE", (255, 140, 90), 8, 1.2, dy=-20)
+                self.say(f, F("floor_pulse"), (255, 140, 90), 8, 1.2, dy=-20)
             elif k == "echo_spawn":
                 self.flashes.append([ev["x"], ev["y"] - 8, 16, (170, 120, 230), 0.4, 0.4])
             elif k == "phase":
-                self.say(f, ev["title"].upper() or "PHASE", C.GOLD, 9, 1.8, dy=-24)
+                self.say(f, phase_title(getattr(f, "enemy_id", ""), ev["title"]).upper() or "PHASE", C.GOLD, 9, 1.8, dy=-24)
                 self.burst(f.x, f.y, C.GOLD, 24, 140, 0.8, 2.0)
             elif k == "wall_invalid":
-                self.say(f, "NO ROOM", C.TEXT_DIM, 6)
+                self.say(f, F("wall_invalid"), C.TEXT_DIM, 6)
             elif k == "resolve_spent":
-                self.say(f, "RESOLVE", C.ROCK_COL, 7, dy=-9)
+                self.say(f, F("resolve_spent"), C.ROCK_COL, 7, dy=-9)
             elif k == "flow_step":
-                self.say(f, "FLOW", C.SCISSORS_COL, 7, dy=-9)
+                self.say(f, F("flow_step"), C.SCISSORS_COL, 7, dy=-9)
             elif k == "script_echo":
-                self.say(f, "SCRIPT ECHO", C.PAPER_COL, 7, dy=-9)
+                self.say(f, F("script_echo"), C.PAPER_COL, 7, dy=-9)
 
     # ------------------------------------------------------------ debug (F3)
     def draw_debug_world(self, surf, camp) -> None:

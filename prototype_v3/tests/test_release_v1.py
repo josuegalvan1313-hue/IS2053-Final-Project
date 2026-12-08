@@ -361,8 +361,7 @@ def test_god_phases_once_in_order(god):
 # ---------------------------------------------------------------- transactions & saves
 def test_transactions():
     s = GameState.new("veyra", seed=1)
-    assert s.buy_item("spear") == (False, content.story()["npc_dialogue"]["merchant"]
-                                   ["insufficient"][0])
+    assert s.buy_item("spear") == (False, "Not enough gold.")     # PKG-004 transaction copy
     s.gold = 300
     assert s.buy_item("spear")[0] and not s.buy_item("spear")[0]
     assert s.equip_item("spear")[0] and s.equipped["weapon"] == "spear"

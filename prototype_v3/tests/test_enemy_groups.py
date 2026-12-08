@@ -335,7 +335,7 @@ def test_group_hud_and_training_headless():
     app.start_campaign(c)
     for _ in range(5):
         app.frame(1 / 60, [])
-    assert "left" in app.objective()
+    assert app.objective().startswith("Defeat all foes (")      # PKG-004 objective copy
     app.frame(1 / 60, [pg.event.Event(pg.KEYDOWN, key=pg.K_TAB, mod=0, unicode="")])
     assert app.overlay == "inventory"
     from prototype_v3.app import App

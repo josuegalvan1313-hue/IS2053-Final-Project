@@ -235,8 +235,9 @@ def test_feedback_texts_for_every_event_kind(app):
            Event("ko", dict(fighter=r, attacker=p))]
     rend.feed(evs)
     texts = [t.text for t in rend.texts]
-    for want in ("HIT 8", "CHIP 6", "PARRY!", "GUARD BREAK", "INTERRUPTED", "DODGE", "EXPOSED",
-                 "ARMOR", "KO"):
+    # PKG-004 final labels (render.F): same events, player-facing words
+    for want in ("HIT 8", "CHIP 6", "PARRY!", "GUARD BROKEN", "INTERRUPTED", "DODGED", "EXPOSED",
+                 "UNINTERRUPTED", "DEFEATED"):
         assert any(t.startswith(want) for t in texts), want
-    assert any(t.startswith("BLOCKED") for t in texts)
+    assert any(t.startswith("BLOCK -30 guard") for t in texts)
     assert sum(t.startswith("HIT") for t in texts) == 1      # chip hit not double-reported

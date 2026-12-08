@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import content, gear
+from .player_text import t as T
 
 SAVE_VERSION = 1
 ROUTES = ("kharos", "veyra", "syth", "unblessed")
@@ -111,60 +112,61 @@ class GameState:
     def buy_item(self, item_id: str) -> tuple[bool, str]:
         it = next((i for i in self.store_stock() if i["id"] == item_id), None)
         if it is None:
-            return False, "Not sold here yet."
+            return False, T("transactions.unavailable")
         if item_id in self.owned:
-            return False, "Already owned."
+            return False, T("transactions.owned")
         if self.gold < it["price"]:
-            return False, content.story()["npc_dialogue"]["merchant"]["insufficient"][0]
+            return False, T("transactions.gold")
         self.gold -= it["price"]
         self.owned.append(item_id)
-        return True, f"Bought {it['name']}."
+        return True, T("transactions.buy", item=it["name"])
 
     def buy_tonic(self) -> tuple[bool, str]:
         """Buy a tonic into the inventory. It is drunk later, via use_tonic()."""
         shop = content.campaign()["shop"]
         price = shop["heal_price"]
         if self.tonics.get(self.map_id, 0) >= MAX_TONICS_PER_MAP:
-            return False, "No more tonics here (limit per area)."
+            return False, T("transactions.tonic_limit")
         if self.gold < price:
-            return False, "Not enough gold."
+            return False, T("transactions.gold")
         self.gold -= price
         self.tonics[self.map_id] = self.tonics.get(self.map_id, 0) + 1
         self.carried_tonics += 1
-        return True, f"Bought a Healing Tonic ({self.carried_tonics} carried)."
+        return True, T("transactions.buy_tonic", carried=self.carried_tonics)
 
     def use_tonic(self) -> tuple[bool, str]:
         if self.carried_tonics <= 0:
-            return False, "You have no tonics."
+            return False, T("transactions.no_tonic")
         if self.hp >= self.max_hp:
-            return False, "Already at full health."
+            return False, T("transactions.full_hp")
         amount = content.campaign()["shop"]["heal_amount"]
         healed = min(float(amount), self.max_hp - self.hp)
         self.hp += healed
         self.carried_tonics -= 1
-        return True, f"Drank a tonic: +{healed:.0f} HP ({self.carried_tonics} left)."
+        return True, T("transactions.tonic_use", amount=f"{healed:.0f}", carried=self.carried_tonics)
 
     def rest(self) -> tuple[bool, str]:
         shop = content.campaign()["shop"]
         if self.map_id in self.rested:
-            return False, "You already rested in this area."
+            return False, T("transactions.rest_used")
         if self.hp >= self.max_hp:
-            return False, "Already at full health."
+            return False, T("transactions.full_hp")
         if self.gold < shop["rest_price"]:
-            return False, "Not enough gold."
+            return False, T("transactions.gold")
         self.gold -= shop["rest_price"]
         self.rested.append(self.map_id)
+        before = self.hp
         self.hp = min(self.max_hp, self.hp + shop["rest_amount"])
-        return True, f"Rested: +{shop['rest_amount']} HP."
+        return True, T("transactions.rest", healed=f"{self.hp - before:.0f}")
 
     def equip_item(self, item_id: str) -> tuple[bool, str]:
         if item_id not in self.owned:
-            return False, "Not owned."
+            return False, T("transactions.not_owned")
         slot = gear.item_slot(item_id)
         if slot not in ("weapon", "rock"):
-            return False, "Not equipment."
+            return False, T("transactions.wrong_slot")
         self.equipped[slot] = item_id
-        return True, f"Equipped {gear.item_name(item_id)}."
+        return True, T("transactions.equip", item=gear.item_name(item_id))
 
     # ------------------------------------------------------------ workshop
     def rune_options(self, item_id: str) -> list[dict]:
@@ -176,14 +178,14 @@ class GameState:
     def install_rune(self, item_id: str, rune_id: str) -> tuple[bool, str]:
         r = next((r for r in self.rune_options(item_id) if r["id"] == rune_id), None)
         if r is None:
-            return False, "That rune cannot be inscribed on this item."
+            return False, T("transactions.rune_unavailable")
         if self.runes.get(item_id) == rune_id:
-            return False, "Already inscribed."
+            return False, T("transactions.rune_installed")
         if self.gold < r["cost"]:
-            return False, "Not enough gold."
+            return False, T("transactions.gold")
         self.gold -= r["cost"]
         self.runes[item_id] = rune_id
-        return True, f"{r['name']} inscribed on {gear.item_name(item_id)}."
+        return True, T("transactions.rune_success", rune=r["name"], item=gear.item_name(item_id))
 
     # ------------------------------------------------------------ library
     def library_stock(self) -> list[dict]:
@@ -193,23 +195,23 @@ class GameState:
     def learn_spell(self, spell_id: str) -> tuple[bool, str]:
         s = next((s for s in self.library_stock() if s["id"] == spell_id), None)
         if s is None:
-            return False, "Not available."
+            return False, T("transactions.spell_unavailable")
         if spell_id in self.learned:
-            return False, "Already learned."
+            return False, T("transactions.known")
         if self.gold < s["price"]:
-            return False, "Not enough gold."
+            return False, T("transactions.gold")
         self.gold -= s["price"]
         self.learned.append(spell_id)
-        return True, f"Learned {s['name']}."
+        return True, T("transactions.learn", spell=s["name"])
 
     def equip_spell(self, slot: str, spell_id: str) -> tuple[bool, str]:
         if slot not in ("q", "e") or spell_id not in self.learned:
-            return False, "Not learned."
+            return False, T("transactions.not_learned")
         other = self.equipped["e" if slot == "q" else "q"]
         if other == spell_id:
-            return False, "That spell is already bound to the other hand."
+            return False, T("transactions.duplicate_spell", slot=("E" if slot == "q" else "Q"))
         self.equipped[slot] = spell_id
-        return True, f"{gear.SPELLS[spell_id].name} bound to {slot.upper()}."
+        return True, T("transactions.spell_equipped", spell=gear.SPELLS[spell_id].name, slot=slot.upper())
 
     # ------------------------------------------------------------ rewards
     def claim_gold(self, reward_id: str, amount: int) -> bool:
@@ -221,15 +223,16 @@ class GameState:
 
     def claim_relic(self, relic_id: str) -> tuple[bool, str]:
         if self.route != "unblessed":
-            return False, "Only the Unblessed may claim relics."
+            return False, T("transactions.relic_exclusive")
         if relic_id not in gear.RELIC_IDS or relic_id in self.claimed or relic_id in self.declined:
-            return False, "Not available."
+            return False, T("transactions.relic_unavailable")
         self.claimed.append(relic_id)
         if relic_id == "echo_tome":
             self.learned.append("echo_tome")
         else:
             self.owned.append(relic_id)
-        return True, f"Claimed {gear.item_name(relic_id)}."
+            return True, T("transactions.relic_claimed", relic=gear.item_name(relic_id))
+        return True, T("transactions.relic_learned")
 
     def decline_relic(self, relic_id: str) -> None:
         if relic_id not in self.claimed and relic_id not in self.declined:

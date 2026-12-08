@@ -12,17 +12,23 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 
 from . import config as C
 from . import content, game, gear
 from . import item_icons
 from . import music
-from .campaign import TONIC_HEAL_S, Campaign
+from . import player_text as PT
+from .player_text import t as T
+from .campaign import Campaign
 from .game import GameState
 from .sim import Command
 
 HITSTOP = {"hit": 0.035, "heavy_hit": 0.06, "parry": 0.07, "guard_break": 0.08, "ko": 0.10}
 HOME_ITEMS = ("New Game", "Continue", "Training", "Settings", "Credits", "Quit")
+# Display labels for HOME_ITEMS; the identities above stay what event_home compares.
+HOME_LABEL_KEYS = {"New Game": "new_game", "Continue": "continue", "Training": "training",
+                   "Settings": "settings", "Credits": "credits", "Quit": "quit"}
 
 # --- presentation: scene cross-fade and eased menu selection ---------------
 XFADE_S = 0.18        # cross-fade between scenes
@@ -37,21 +43,28 @@ DLG_PUNCT = 0.14      # extra pause after . ! ? : or ;
 MENU_IN_S = 0.20      # inventory / hut menu open animation
 MENU_RISE = 18.0      # layout units the panel rises while fading in
 ROUTE_ORDER = ("kharos", "veyra", "syth", "unblessed")
-ROUTE_SUMMARY = {
-    "kharos": "Rock covenant. Guarding, parrying, a Boulder Wall stopping a bolt or a "
-              "slingshot-holder's dodge builds Resolve. Rank 1 (after Bastion): your next swing "
-              "releases a Resolve pulse. Rank 2 (after the Scribe): spending Resolve also grants "
-              "a 2 s one-hit ward.",
-    "veyra": "Paper covenant. A spell leaves a script anchor; a different spell sparks it. "
-             "Rank 1: up to two linked anchors. Rank 2: a later spell turns linked anchors into "
-             "echo circles.",
-    "syth": "Scissors covenant. Dodges, parries and landed final strikes build Flow. Rank 1: "
-            "a final strike with Flow refreshes your dash. Rank 2: it also releases a finisher "
-            "echo.",
-    "unblessed": "No covenant rank. After each guardian you may claim or decline one unique "
-                 "relic: Bastion's Aegis (shield), Echo Necromancy (spell), Ilyan's Edge "
-                 "(sword). All ordinary gear is open to you.",
-}
+# Covenant cards, taglines and rank text come from content/player_text.json (PKG-004).
+
+# Credits shown under the story's own credit lines (content/story.json is
+# left alone). Third-party authors and terms, and the original starter art, are
+# all listed in prototype_v3/LICENSES.md.
+CREDITS_NOTES = (
+    "Art and audio integration: Chris Martinez (Acor1n / Kurusu) brought in the dungeon "
+    "tiles and decorations, animated torches, item and weapon icons, the soundtrack and "
+    "the music settings, after his earlier UI polish, aiming, healing and training work.",
+    "Third-party assets: item and weapon icons by Glionox (Items pack x16); dungeon tiles, "
+    "decorations and fire by CraftPix / Free Game Assets (Free 2D Top Down Pixel Dungeon "
+    "Asset Pack); music by Marllon Silva (xDeviruchi), from 16 bit Fantasy & Adventure.",
+    "Original art: original 16x16 pixel sprites, tiles, hut markers and 128x72 service "
+    "backdrops drawn programmatically by ChatGPT (assets/pixels.json); see "
+    "prototype_v3/LICENSES.md and ART_V1.md.",
+    "Combat engine: V3.1 fixed-step simulation (Claude, reviewed by ChatGPT). "
+    "Campaign implementation V1: Claude. Story, campaign data, equipment design "
+    "and guardian profiles: ChatGPT with owner direction.",
+    "Licenses: authors, sources and terms of the third-party assets, and the provenance of "
+    "the original starter art, are in prototype_v3/LICENSES.md.",
+)
+CREDITS_BOTTOM = 330      # the notes must end above the "back" hint at y=340
 
 
 class CampaignApp:
@@ -115,8 +128,9 @@ class CampaignApp:
         try:
             game.write_save(state)
         except OSError as e:
+            print(f"save failed: {e}", file=sys.stderr)     # diagnostics stay in the log
             if self.camp is not None:
-                self.camp.toast(f"Save failed: {e}")
+                self.camp.toast(T("home.save_failed"))
 
     def clear_input(self) -> None:
         self.keys_down: set = set()
@@ -139,8 +153,16 @@ class CampaignApp:
         """Which song suits what is happening on screen right now."""
         if self.scene == "training":
             return "training"
+        # The end screens are their own scenes, not "play", so they are named
+        # here before everything else falls back to the menu theme.
+        if self.scene == "victory":
+            return "victory"
+        if self.scene == "defeat":
+            return "defeat"
+        if self.scene == "credits":
+            return "credits"
         if self.scene != "play" or self.camp is None:
-            return "credits" if self.scene == "credits" else "menu"
+            return "menu"
         mode = self.camp.mode
         if mode == "victory":
             return "victory"
@@ -367,7 +389,7 @@ class CampaignApp:
         elif item == "Continue":
             if self.save_status == "corrupt":
                 path = game.backup_corrupt_save()
-                self.message = f"Save was unreadable; backed up to {path}. Start a new game."
+                self.message = T("home.corrupt_success", path=path)
                 self.refresh_save_status()
             elif self.continue_ok:
                 st, _ = game.read_save()
@@ -419,9 +441,9 @@ class CampaignApp:
         speaker = "The Archivist" if route == "unblessed" else r["name"].split(" ")[0]
         camp.script[0:0] = [("say", content.pages(story["intro"])),
                             ("say", content.pages([r["choose"]], speaker))]
-        camp.script.append(("choice", "Begin the Lantern Lessons? (optional, repeatable)",
-                            [("Begin the lessons", camp.start_tutorial),
-                             ("Skip", lambda: None)]))
+        camp.script.append(("choice", T("dialogue.tutorial_offer"),
+                            [(T("dialogue.tutorial_begin"), camp.start_tutorial),
+                             (T("dialogue.tutorial_skip"), lambda: None)]))
         self.start_campaign(camp)
 
     def start_campaign(self, camp: Campaign) -> None:
@@ -441,9 +463,9 @@ class CampaignApp:
         # (label, settings key, kind). "toggle" is on/off, "slider" is 0-100.
         return [("Music", "music", "toggle"),
                 ("Music volume", "music_volume", "slider"),
-                ("Hit-stop", "hitstop", "toggle"),
-                ("Screen shake", "shake", "toggle"),
-                ("Show hitboxes (F3)", "hitboxes", "toggle")]
+                (T("settings.hitstop"), "hitstop", "toggle"),
+                (T("settings.shake"), "shake", "toggle"),
+                (T("settings.hitboxes"), "hitboxes", "toggle")]
 
     def event_settings(self, ev) -> None:
         pg = self.pg
@@ -599,10 +621,17 @@ class CampaignApp:
                 self.clear_input()
                 entry[2][i][1]()
 
+    def pause_entries(self):
+        """[(action id, display label)]; the id, not the label, picks the action."""
+        on = "On" if self.settings.get("hitstop", True) else "Off"
+        combat = self.camp is not None and self.camp.mode == "encounter"
+        return [("resume", T("pause.resume")), ("inventory", T("pause.inventory")),
+                ("settings", T("pause.settings")), ("hitstop", T("pause.hitstop", state=on)),
+                ("home", T("pause.combat_return" if combat else "pause.safe_return")),
+                ("quit", T("pause.quit"))]
+
     def pause_items(self):
-        return ["Resume", "Inventory", "Settings",
-                f"Hit-stop: {'On' if self.settings.get('hitstop', True) else 'Off'}",
-                "Save & Quit to Home", "Quit Game"]
+        return [label for _, label in self.pause_entries()]
 
     def _event_pause(self, ev) -> None:
         pg = self.pg
@@ -610,18 +639,18 @@ class CampaignApp:
             self.overlay = None
             self.clear_input()
             return
-        items = self.pause_items()
+        items = self.pause_entries()
         i = self._menu_nav(ev, len(items))
         if i is None:
             return
-        it = items[i]
-        if it == "Resume":
+        it = items[i][0]
+        if it == "resume":
             self.overlay = None
-        elif it == "Inventory":
+        elif it == "inventory":
             self.open_menu("inventory")
-        elif it == "Settings":
+        elif it == "settings":
             self.scene, self.sel = "settings", 0
-        elif it.startswith("Hit-stop"):
+        elif it == "hitstop":
             self.settings["hitstop"] = not self.settings.get("hitstop", True)
             game.write_settings(self.settings)
         else:
@@ -632,7 +661,7 @@ class CampaignApp:
             self.camp = None
             self.overlay = None
             self.refresh_save_status()
-            if it == "Quit Game":
+            if it == "quit":
                 self.running = False
             else:
                 self.scene, self.sel = "home", 0
@@ -646,6 +675,12 @@ class CampaignApp:
         self.clear_input()
 
     def menu_entries(self) -> list[dict]:
+        """Rows of the open hut or inventory menu.
+
+        Each row: label, right (status), icon, detail (description), stats,
+        extra (further lines), actions [(label, fn, confirm)]. `confirm` is
+        False or the confirmation question to ask first.
+        """
         c, s = self.camp, self.camp.state
         kind = self.menu["kind"]
         safe = c.mode == "explore"
@@ -662,101 +697,114 @@ class CampaignApp:
                         msg = f"{msg}  {good_line}"
                 self.menu["msg"] = msg
             return run
+
+        def item_row(iid, label, right, acts):
+            it = PT.item_text(iid, s.runes.get(iid) if iid in s.owned else None)
+            return dict(label=label, right=right, icon=iid, detail=it["description"],
+                        stats=it["stats"],
+                        extra=([it["rune"]] if it["rune"] else []) + it["glossary"],
+                        actions=acts)
         npc = content.story()["npc_dialogue"]
+        shop = content.campaign()["shop"]
         if kind == "store":
             for it in s.store_stock():
                 iid = it["id"]
                 owned = iid in s.owned
-                acts = [] if owned else [("Buy", tx(lambda i=iid: s.buy_item(i),
-                                                    npc["merchant"]["purchase"][0]), True)]
+                acts = [] if owned else [(T("store.buy"), tx(
+                    lambda i=iid: s.buy_item(i), npc["merchant"]["purchase"][0]),
+                    T("confirm.buy", item=it["name"], price=it["price"]))]
                 if owned and eq[gear.item_slot(iid)] != iid:
-                    acts.append(("Equip", tx(lambda i=iid: s.equip_item(i)), False))
-                right = "Equipped" if eq.get(gear.item_slot(iid)) == iid else \
-                    "Owned" if owned else f"{it['price']} g"
-                out.append(dict(label=it["name"], right=right, icon=iid,
-                                detail=gear.item_desc(iid), actions=acts))
-            shop = content.campaign()["shop"]
-            out.append(dict(label="Healing Tonic", right=f"{shop['heal_price']} g",
-                            icon="tonic",
-                            detail=f"Restore {shop['heal_amount']} HP. Kept in your inventory "
-                                   f"until you drink it. At most "
-                                   f"{game.MAX_TONICS_PER_MAP} bought per area. "
-                                   f"Carrying {s.carried_tonics}.",
-                            actions=[("Buy", tx(s.buy_tonic), True)]))
-            out.append(dict(label="Rest by the lantern", right=f"{shop['rest_price']} g",
-                            detail=f"Restore {shop['rest_amount']} HP. Once per area.",
-                            actions=[("Rest", tx(c.rest), True)]))
+                    acts.append((T("store.equip"), tx(lambda i=iid: s.equip_item(i)), False))
+                right = T("store.equipped") if eq.get(gear.item_slot(iid)) == iid else \
+                    T("store.owned") if owned else T("store.price", price=it["price"])
+                out.append(item_row(iid, it["name"], right, acts))
+            tonic = PT.item_text("tonic")
+            bought = s.tonics.get(s.map_id, 0)
+            out.append(dict(label="Healing Tonic", right=T("store.price", price=shop["heal_price"]),
+                            icon="tonic", detail=tonic["description"], stats=tonic["stats"],
+                            extra=[PT.data()["tonic_secondary"],
+                                   T("store.tonic_availability", price=shop["heal_price"],
+                                     purchased=bought, limit=game.MAX_TONICS_PER_MAP,
+                                     carried=s.carried_tonics)],
+                            actions=[(T("store.buy"), tx(s.buy_tonic),
+                                      T("confirm.buy", item="Healing Tonic",
+                                        price=shop["heal_price"]))]))
+            rest = PT.item_text("rest")
+            used = s.map_id in s.rested
+            out.append(dict(label=T("store.rest_label"),
+                            right=T("store.price", price=shop["rest_price"]),
+                            detail=rest["description"], stats=rest["stats"],
+                            extra=[T("store.rest_used" if used else "store.rest_available")],
+                            actions=[("Rest", tx(c.rest),
+                                      T("confirm.rest", price=shop["rest_price"]))]))
         elif kind == "workshop":
             for iid in s.owned:
                 for r in s.rune_options(iid):
                     cur = s.runes.get(iid)
                     has = cur == r["id"]
-                    detail = f"{r['effect']}  Trigger: {r['trigger']}."
+                    rt = PT.rune_text(r["id"])
+                    extra = []
+                    ask = T("confirm.inscribe", rune=r["name"], price=r["cost"])
                     if cur and not has:
-                        detail += f"  Replaces {gear.RUNES[cur]['name']} (no refund)."
+                        extra.append(T("workshop.replace", rune=gear.RUNES[cur]["name"]))
+                        ask += " " + T("confirm.replace", rune=gear.RUNES[cur]["name"])
+                    extra.append(PT.data()["workshop_footer"])
                     out.append(dict(label=f"{gear.item_name(iid)}: {r['name']}",
                                     icon=r["id"],
-                                    right="Inscribed" if has else f"{r['cost']} g", detail=detail,
-                                    actions=[] if has else [("Inscribe", tx(
+                                    right=T("workshop.installed") if has else
+                                    T("library.price", price=r["cost"]),
+                                    detail=rt["description"], stats=rt["stats"], extra=extra,
+                                    actions=[] if has else [(T("workshop.inscribe"), tx(
                                         lambda i=iid, rr=r["id"]: s.install_rune(i, rr),
-                                        npc["smith"]["upgrade"][0]), True)]))
+                                        npc["smith"]["upgrade"][0]), ask)]))
             if not out:
-                out.append(dict(label="No eligible items", right="", detail="Buy equipment at "
-                                "Mara's store first. Relics have no socket.", actions=[]))
+                out.append(dict(label="No eligible items", right="",
+                                detail=T("workshop.none"), actions=[]))
         elif kind == "library":
             stock = list(s.library_stock())
             if "echo_tome" in s.learned:
-                stock.append(dict(id="echo_tome", name=gear.ECHO_NECRO.name, price=0,
-                                  behavior=gear.ECHO_NECRO.desc))
+                stock.append(dict(id="echo_tome", name=gear.ECHO_NECRO.name, price=0))
             for sp in stock:
                 sid = sp["id"]
                 learned = sid in s.learned
-                obj = gear.SPELLS[sid]
                 acts = []
                 if not learned:
-                    acts.append(("Learn", tx(lambda i=sid: s.learn_spell(i),
-                                             npc["librarian"]["learn"][0]), True))
+                    acts.append((T("library.learn"), tx(lambda i=sid: s.learn_spell(i),
+                                                        npc["librarian"]["learn"][0]),
+                                 T("confirm.learn", spell=sp["name"], price=sp["price"])))
                 else:
                     for slot in ("q", "e"):
                         if eq[slot] != sid:
-                            acts.append((f"Bind to {slot.upper()}",
+                            acts.append((T(f"library.equip_{slot}"),
                                          tx(lambda i=sid, sl=slot: s.equip_spell(sl, i)), False))
-                right = "Q" if eq["q"] == sid else "E" if eq["e"] == sid else \
-                    "Learned" if learned else f"{sp['price']} g"
-                out.append(dict(label=sp["name"], right=right, icon=sid,
-                                detail=f"{obj.desc}  Cast {obj.windup:.2f}s, "
-                                       f"cooldown {obj.cooldown:.1f}s.", actions=acts))
+                right = T("library.equipped_q") if eq["q"] == sid else \
+                    T("library.equipped_e") if eq["e"] == sid else \
+                    T("library.learned") if learned else T("library.price", price=sp["price"])
+                out.append(item_row(sid, sp["name"], right, acts))
         else:   # inventory
             for iid in s.owned:
                 slot = gear.item_slot(iid)
-                acts = [("Equip", tx(lambda i=iid: s.equip_item(i)), False)] \
+                acts = [(T("inventory.equip"), tx(lambda i=iid: s.equip_item(i)), False)] \
                     if safe and eq[slot] != iid else []
-                rune = s.runes.get(iid)
-                status = "Equipped" if eq[slot] == iid else "Unequipped"
-                out.append(dict(label=gear.item_name(iid), icon=iid,
-                                right=f"{status} · {gear.item_type(iid)}",
-                                detail=gear.item_desc(iid) +
-                                (f"  Rune: {gear.RUNES[rune]['name']}." if rune else ""),
-                                actions=acts))
+                status = T("inventory.equipped") if eq[slot] == iid else T("inventory.unequipped")
+                out.append(item_row(iid, gear.item_name(iid),
+                                    f"{status} · {PT.category(iid)}", acts))
             if s.carried_tonics > 0:
-                shop = content.campaign()["shop"]
+                tonic = PT.item_text("tonic")
                 out.append(dict(label="Healing Tonic", icon="tonic",
-                                right=f"Carried {s.carried_tonics} · Consumable",
-                                detail=f"Heals {shop['heal_amount']} HP over "
-                                       f"{TONIC_HEAL_S:.0f}s. Drink it any "
-                                       f"time, even mid-fight - but taking damage "
-                                       f"stops the heal. Parries do not.",
-                                actions=[("Use", tx(c.use_tonic), False)]))
+                                right=T("inventory.carried", count=s.carried_tonics),
+                                detail=tonic["description"],
+                                extra=[PT.data()["tonic_secondary"]],
+                                actions=[(T("inventory.use"), tx(c.use_tonic), False)]))
             for sid in s.learned:
                 acts = [] if not safe else [
-                    (f"Bind to {sl.upper()}", tx(lambda i=sid, sl=sl: s.equip_spell(sl, i)), False)
-                    for sl in ("q", "e") if eq[sl] != sid]
-                sp = gear.SPELLS[sid]
-                status = ("Bound Q" if eq["q"] == sid else
-                          "Bound E" if eq["e"] == sid else "Unbound")
-                out.append(dict(label=sp.name, icon=sid,
-                                right=f"{status} · {gear.item_type(sid)}",
-                                detail=f"{sp.desc}  Cooldown {sp.cooldown:.1f}s.", actions=acts))
+                    (T(f"inventory.equip_{sl}"), tx(lambda i=sid, sl=sl: s.equip_spell(sl, i)),
+                     False) for sl in ("q", "e") if eq[sl] != sid]
+                status = (T("inventory.spell_q") if eq["q"] == sid else
+                          T("inventory.spell_e") if eq["e"] == sid else
+                          T("inventory.spell_unbound"))
+                out.append(item_row(sid, gear.SPELLS[sid].name,
+                                    f"{status} · {PT.category(sid)}", acts))
         return out
 
     def _event_menu(self, ev) -> None:
@@ -809,7 +857,8 @@ class CampaignApp:
         if choice is not None:
             label, fn, confirm = choice
             if confirm:
-                m["confirm"] = (f"{label}: {cur['label']} ({cur['right']})", fn)
+                m["confirm"] = (confirm if isinstance(confirm, str) else
+                                f"{label}: {cur['label']} ({cur['right']})?", fn)
             else:
                 fn()
 
@@ -946,7 +995,8 @@ class CampaignApp:
         ex, ey = m["exit"]
         if m.get("kind") != "divine":
             x, y = d.world_to_screen(ex, ey + 20)
-            ui.text_at("EXIT" if m.get("kind") != "hub" else "TO THE TRIAL", x, y, 5, C.GOLD)
+            ui.text_at(T("objective.exit") if m.get("kind") != "hub" else T("objective.trial"),
+                       x, y, 5, C.GOLD)
         if c.state.floor < 0:
             ax, ay = content.campaign()["hub"]["archivist"]
             x, y = d.world_to_screen(ax, ay + 14)
@@ -969,41 +1019,36 @@ class CampaignApp:
             x1 = 6 + 120 * min(1.0, (p.hp + c.regen) / p.max_hp)
             if x1 > x0:
                 ui.rect(x0, 4, x1 - x0, 6, (60, 132, 86), alpha=205)
-        ui.text(f"HP {p.hp:.0f}/{p.max_hp:.0f}", 130, 3, 5.5)
+        ui.text(f"{T('hud.hp')} {p.hp:.0f}/{p.max_hp:.0f}", 130, 3, 5.5)
         if c.regen > 0:
             ui.text(f"+{c.regen:.0f}", 164, 3.5, 5, (122, 216, 152))
         if getattr(p, "ward", 0) > 0:
-            ui.text(f"WARD {p.ward:.1f}", 176, 3, 5.5, (180, 230, 255))
+            ui.text(T("hud.ward", seconds=f"{p.ward:.1f}"), 176, 3, 5.5, (180, 230, 255))
         lo = p.loadout
         if lo.can_guard:
             frac = p.guard_meter / C.GUARD_MAX
             ui.bar(6, 13, 60, 4, frac, C.ROCK_COL)
-            ui.text(f"RMB {gear.item_name(lo.rock_id)}", 70, 11.5, 5, C.ROCK_COL)
+            ui.text(T("hud.rock", name=PT.short_name(lo.rock_id)), 70, 11.5, 5, C.ROCK_COL)
         else:
             cd = p.spell_cd[2] if len(p.spell_cd) > 2 else 0
-            ui.text(f"RMB {lo.rock_action.name}" + (f" {cd:.1f}" if cd > 0 else " ready"),
+            ui.text(T("hud.rock", name=PT.short_name(lo.rock_id))
+                    + (f" {cd:.1f}s" if cd > 0 else f" {T('hud.ready')}"),
                     6, 11.5, 5, C.ROCK_COL if cd <= 0 else C.TEXT_DIM)
         x = 6
         for i, key in enumerate(("Q", "E")):
             sp = lo.spells[i]
             cd = p.spell_cd[i]
             ui.rect(x, 20, 70, 8, (34, 40, 54) if cd <= 0 else (24, 26, 34), radius=1)
-            ui.text(f"{key} {sp.name}" + (f" {cd:.1f}" if cd > 0 else ""), x + 2, 20.3, 4.8,
+            ui.text(T("hud.spell", key=key, name=PT.short_name(sp.key))
+                    + (f" {cd:.1f}s" if cd > 0 else ""), x + 2, 20.3, 4.8,
                     C.PAPER_COL if cd <= 0 else C.TEXT_DIM)
             x += 73
-        ui.text("DASH" if p.dash_cd <= 0 else f"DASH {p.dash_cd:.1f}", x + 2, 20.3, 4.8,
+        ui.text(T("hud.dash_ready") if p.dash_cd <= 0 else
+                T("hud.dash_cooldown", seconds=f"{p.dash_cd:.1f}"), x + 2, 20.3, 4.8,
                 C.SCISSORS_COL if p.dash_cd <= 0 else C.TEXT_DIM)
-        ui.text(lo.weapon.name, 150, 11.5, 5, C.SCISSORS_COL)
-        route = content.story()["routes"][s.route]["name"]
-        extra = ""
-        if s.route == "kharos":
-            extra = f"  Resolve {'*' if p.resolve else '-'}"
-        elif s.route == "syth":
-            extra = f"  Flow {'*' if p.flow else '-'}"
-        elif s.route == "veyra":
-            extra = f"  Anchors {len(c.world.anchors)}"
-        ui.text(f"{route}  rank {s.rank}{extra}", 634, 3, 5.5, C.GOLD, align="right")
-        ui.text(f"Gold {s.gold}", 634, 11.5, 5.5, C.GOLD, align="right")
+        ui.text(PT.short_name(lo.weapon_id), 150, 11.5, 5, C.SCISSORS_COL)
+        ui.text(self.covenant_hud(), 634, 3, 5.5, C.GOLD, align="right")
+        ui.text(f"{T('hud.gold')} {s.gold}", 634, 11.5, 5.5, C.GOLD, align="right")
         ui.text(f"{c.map['name']}  -  {self.objective()}", 634, 20.3, 4.8, C.TEXT_DIM,
                 align="right")
         r = c.world.rival
@@ -1011,7 +1056,9 @@ class CampaignApp:
             self.draw_group_hud()                     # PKG-002: count + one bar per foe
         elif r is not None:
             ui.panel(170, 33, 300, 18, accent=C.HOSTILE)
-            title = c.world.director.title if c.world.director else ""
+            title = PT.phase_title(c.enemy_id, c.world.director.title) \
+                if c.world.director and c.world.director.phase >= 1 else \
+                (c.world.director.title if c.world.director else "")
             ui.text(r.name + (f" — {title}" if title else ""), 320, 34, 5.5, C.HOSTILE,
                     align="center")
             ui.bar(176, 43, 288, 4, r.hp / r.max_hp, C.HP_COL)
@@ -1019,9 +1066,9 @@ class CampaignApp:
         tgt = c.nearby()
         hint = ""
         if tgt and tgt[0] == "hut":
-            hint = f"[F] {tgt[1]['title']}"
+            hint = T("objective.service", name=tgt[1]["title"])
         elif tgt:
-            hint = f"[F] Talk to the {tgt[1].title()}"
+            hint = T("objective.talk", name=f"the {tgt[1].title()}")
         if hint and not c.busy and self.overlay is None:
             ui.panel(220, 330, 200, 14, accent=C.GOLD)
             ui.text(hint, 320, 337, 6, C.GOLD, align="center", valign="middle")
@@ -1042,7 +1089,8 @@ class CampaignApp:
                     C.GOLD)
             ui.para(step["text"], 128, 301, 384, 5, C.TEXT)
             ack = step["id"] in ("interact", "finish")
-            ui.text(("[Enter] continue   " if ack else "") + "[Backspace] end lessons", 512, 293,
+            ui.text((T("dialogue.tutorial_continue") + "   " if ack else "")
+                    + T("dialogue.tutorial_end"), 512, 293,
                     4.8, C.TEXT_DIM, align="right")
 
     def draw_group_hud(self) -> None:
@@ -1052,8 +1100,9 @@ class CampaignApp:
         en = sorted(c.world.enemies, key=lambda f: (not getattr(f, "elite", False), f.fid))
         ui.panel(170, 33, 300, 20, accent=C.HOSTILE)
         waiting = len(c.pending)
-        ui.text(f"Foes remaining {c.enemies_remaining}/{c.group_total}"
-                + (f"  ({waiting} arriving)" if waiting else ""), 320, 34, 5.5, C.HOSTILE,
+        ui.text(T("objective.remaining", remaining=c.enemies_remaining, total=c.group_total)
+                + ("  " + T("objective.pending", pending=waiting) if waiting else ""),
+                320, 34, 5.5, C.HOSTILE,
                 align="center")
         n = max(1, len(en))
         bw = min(70.0, 288.0 / n - 3)
@@ -1068,15 +1117,33 @@ class CampaignApp:
         m = c.map
         if c.mode == "encounter":
             if c.is_group or c.world.rival is None:
-                return f"Defeat all foes ({c.enemies_remaining}/{c.group_total} left)"
-            return "Defeat " + c.world.rival.name
+                return T("objective.group", remaining=c.enemies_remaining, total=c.group_total)
+            return T("objective.boss", name=c.world.rival.name)
         if m.get("kind") == "hub":
-            return "Prepare, then take the east exit"
+            return T("objective.hub")
         missing = [e for e in m.get("encounters", []) if e.get("required")
                    and e["id"] not in c.state.cleared]
         if missing:
-            return f"Clear: {missing[0]['name']}"
-        return "Proceed to the exit"
+            return T("objective.required", name=PT.encounter_name(missing[0]))
+        return T("objective.exit_open")
+
+    def covenant_hud(self) -> str:
+        """Covenant line of the HUD: short route name, rank and its resource."""
+        c = self.camp
+        s, p = c.state, c.player
+        cov = PT.data()["covenants"][s.route]
+        if s.route == "unblessed":
+            return cov["hud"]                          # no ranks on this path
+        name = content.story()["routes"][s.route]["name"].split(" ")[0]
+        if s.route == "veyra":
+            from .world import MAX_ANCHORS
+            cap = 1 if s.rank == 0 else MAX_ANCHORS
+            res = cov["hud"].format(count=len(c.world.anchors), capacity=cap)
+        else:
+            flag = p.resolve if s.route == "kharos" else p.flow
+            res = cov["hud_locked"] if s.rank == 0 else \
+                cov["hud_ready"] if flag else cov["hud_empty"]
+        return f"{name} · {T('hud.rank', rank=s.rank)} · {res}"
 
     # ---- overlays
     def draw_script(self) -> None:
@@ -1092,9 +1159,8 @@ class CampaignApp:
             if speaker:
                 ui.text(speaker, 42, 252, 8, C.GOLD)
             ui.para(text[:shown], 42, 266 if speaker else 256, 556, 7.5, C.TEXT)
-            hint = ("[Enter / Space / Click] next" if shown >= len(text)
-                    else "[Enter / Space / Click] reveal")
-            ui.text(f"{idx + 1}/{len(entry[1])}   {hint}   [Esc] skip",
+            hint = T("dialogue.next") if shown >= len(text) else T("dialogue.reveal")
+            ui.text(f"{idx + 1}/{len(entry[1])}   {hint}   {T('dialogue.skip')}",
                     598, 336, 5, C.TEXT_DIM, align="right")
         elif entry[0] == "choice":
             opts = entry[2]
@@ -1115,8 +1181,7 @@ class CampaignApp:
         for i, it in enumerate(items):
             ui.button(230, 100 + i * 22, 180, 18, it, action=i, size=7, selected=i == self.sel)
         if self.camp.mode == "encounter":
-            ui.para("You are in an encounter: quitting now returns you to the last safe "
-                    "checkpoint (before this fight).", 210, 104 + 22 * len(items), 220, 5.5,
+            ui.para(T("pause.combat_warning"), 210, 104 + 22 * len(items), 220, 5.5,
                     C.HOSTILE)
         else:
             ui.para("Progress is saved automatically at safe points.", 210,
@@ -1150,12 +1215,12 @@ class CampaignApp:
             else:
                 self.screen.fill((30, 26, 34))
             ui.dim(150)
-            title, sub = hut["title"], hut.get("intro", "")
+            title = hut["title"]
+            sub = PT.data()["services"].get(hut.get("type", ""), hut.get("intro", ""))
         else:
             ui.dim(200)
-            title, sub = "Inventory", ("Equip owned items and bind learned spells here while "
-                                       "outside an encounter." if self.camp.mode == "explore" else
-                                       "Equipment cannot be changed during an encounter.")
+            title = T("pause.inventory")
+            sub = T("inventory.safe" if self.camp.mode == "explore" else "inventory.combat")
         s = self.camp.state
         ui.text(title, 320, 12, 12, C.GOLD, align="center")
         ui.para(sub, 40, 30, 560, 6, C.TEXT)
@@ -1180,7 +1245,11 @@ class CampaignApp:
         if entries:
             e = entries[m["sel"]]
             ui.text(e["label"], 340, 56, 7.5, C.GOLD)
-            ui.para(e["detail"], 340, 72, 270, 6, C.TEXT)
+            yy = ui.para(e["detail"], 340, 72, 270, 6, C.TEXT)
+            if e.get("stats"):
+                yy = ui.para(e["stats"], 340, yy + 3, 270, 6, C.GOLD)
+            for line in e.get("extra", ()):
+                yy = ui.para(line, 340, yy + 3, 270, 5.5, C.TEXT_DIM)
             for j, (label, _, conf) in enumerate(e["actions"]):
                 ui.button(340 + j * 92, 280, 86, 18, label, action=("action", j), size=6.5,
                           selected=j == m["act"])
@@ -1188,7 +1257,7 @@ class CampaignApp:
         ui.text(f"Equipped: {gear.item_name(eq['weapon'])} | {gear.item_name(eq['rock'])} | "
                 f"Q {gear.SPELLS[eq['q']].name} | E {gear.SPELLS[eq['e']].name}",
                 320, 334, 5.5, C.TEXT_DIM, align="center")
-        ui.button(560, 300, 54, 16, "Back [Esc]", action="close", size=5.5)
+        ui.button(560, 300, 54, 16, T("inventory.back"), action="close", size=5.5)
         if m["msg"]:
             # Wrapped and kept left of the Back button at x=560; a long line
             # centred on 475 used to run straight underneath it.
@@ -1196,9 +1265,9 @@ class CampaignApp:
         if m["confirm"]:
             ui.dim(120)
             ui.panel(170, 140, 300, 70, accent=C.GOLD)
-            ui.para(f"Confirm {m['confirm'][0]}?", 182, 150, 276, 7, C.TEXT)
-            ui.button(200, 184, 100, 18, "Confirm [Enter]", action="confirm_yes", size=6)
-            ui.button(340, 184, 100, 18, "Cancel [Esc]", action="confirm_no", size=6)
+            ui.para(m["confirm"][0], 182, 150, 276, 7, C.TEXT)
+            ui.button(200, 184, 100, 18, T("confirm.yes"), action="confirm_yes", size=6)
+            ui.button(340, 184, 100, 18, T("confirm.no"), action="confirm_no", size=6)
 
     def _draw_selector(self, x: float, y0: float, w: float, h: float, step: float) -> None:
         """Accent bar that slides to the selected row, drawn behind the buttons."""
@@ -1216,26 +1285,26 @@ class CampaignApp:
         self._draw_selector(240, 120, 160, 20, 24)
         for i, it in enumerate(HOME_ITEMS):
             enabled = it != "Continue" or self.continue_ok or self.save_status == "corrupt"
-            label = it
+            label = T("home." + HOME_LABEL_KEYS[it])
             if it == "Continue" and self.save_status == "corrupt":
-                label = "Continue (save unreadable: back up)"
+                label = T("home.corrupt_button")
             ui.button(240, 120 + i * 24, 160, 20, label, action=i, size=7.5, enabled=enabled,
                       selected=i == self.sel)
-        if self.message:
-            ui.para(self.message, 120, 272, 400, 5.5, C.HOSTILE)
+        msg = self.message or (T("home.corrupt_explanation")
+                               if self.save_status == "corrupt" else "")
+        if msg:
+            ui.para(msg, 120, 272, 400, 5.5, C.HOSTILE)
         comps = self.settings.get("completions", [])
         if comps:
-            ui.text(f"Crowns claimed: {len(comps)}  (" + ", ".join(
-                sorted({c['route'].title() for c in comps})) + ")", 320, 300, 6, C.GOLD,
-                align="center")
+            ui.text(T("home.completions", count=len(comps)), 320, 300, 6, C.GOLD,
+                    align="center")
 
     def draw_confirm_new(self) -> None:
         ui = self.ui
         ui.panel(170, 120, 300, 100, accent=C.HOSTILE)
-        ui.para("Start a new game? The current save will be overwritten.", 186, 132, 268, 7,
-                C.TEXT)
-        ui.button(190, 180, 120, 20, "Overwrite", action=0, selected=self.sel == 0)
-        ui.button(330, 180, 120, 20, "Cancel", action=1, selected=self.sel == 1)
+        ui.para(T("home.new_warning"), 186, 132, 268, 7, C.TEXT)
+        ui.button(190, 180, 120, 20, T("home.confirm_new"), action=0, selected=self.sel == 0)
+        ui.button(330, 180, 120, 20, T("home.cancel"), action=1, selected=self.sel == 1)
 
     def draw_covenant(self) -> None:
         ui = self.ui
@@ -1252,17 +1321,34 @@ class CampaignApp:
             ui.glyph(route_glyph.get(r), x + 74, 62, 9)
             ui.text(routes[r]["name"], x + 74, 80, 6.5, C.GOLD if sel else C.TEXT,
                     align="center")
-            yy = ui.para(ROUTE_SUMMARY[r], x + 6, 96, 136, 5.5, C.TEXT)
-            ui.para(content.story()["routes"][r]["choose"], x + 6, yy + 8, 136, 5, C.TEXT_DIM)
-        ui.para("All covenants can finish the campaign; no purchase or relic is required.",
-                30, 298, 580, 6, C.TEXT_DIM)
+            for ln, yy, size, col in self.covenant_card(r, x):
+                ui.text(ln, x + 6, yy, size, col, shadow=False)
+        ui.para(T("shared_covenant_footer"), 30, 298, 580, 6, C.TEXT_DIM)
         ui.text("Left/Right select   Enter confirm   Esc back", 320, 340, 5.5, C.TEXT_DIM,
                 align="center")
+
+    def covenant_card(self, route: str, x: float = 0.0):
+        """Lines of one covenant card: [(text, y, size, colour)]: tagline, card text,
+        the rank-zero and detail lines, then the patron's choose line, all inside the
+        148x250 card."""
+        ui = self.ui
+        cov = PT.data()["covenants"][route]
+        rows, y = [], 94.0
+        for text, size, col, gap in ((cov["tagline"], 6, C.GOLD, 4),
+                                     (cov["card"], 5.5, C.TEXT, 4),
+                                     (cov["locked"], 5, C.TEXT, 3),
+                                     (cov["detail"], 5, C.TEXT, 5),
+                                     (content.story()["routes"][route]["choose"], 5, C.TEXT_DIM, 0)):
+            for ln in ui.wrap(text, 136, size):
+                rows.append((ln, y, size, col))
+                y += size * 1.25
+            y += gap
+        return rows
 
     def draw_settings(self) -> None:
         ui = self.ui
         ui.dim(200)
-        ui.text("SETTINGS", 320, 60, 12, C.GOLD, align="center")
+        ui.text(T("settings.title").upper(), 320, 60, 12, C.GOLD, align="center")
         rows = self.setting_rows()
         self._draw_selector(220, 100, 200, 20, 24)
         for i, (label, key, kind) in enumerate(rows):
@@ -1277,35 +1363,54 @@ class CampaignApp:
                 ui.button(220, y, 200, 20,
                           f"{label}: {'On' if self.settings.get(key) else 'Off'}",
                           action=i, selected=i == self.sel)
-        ui.button(220, 100 + len(rows) * 24, 200, 20, "Back", action=len(rows),
+        ui.button(220, 100 + len(rows) * 24, 200, 20, T("settings.back"), action=len(rows),
                   selected=self.sel == len(rows))
         y = 100 + (len(rows) + 1) * 24 + 14
-        for ln in ui.wrap("Settings are stored separately from saves. "
-                          "Use Left and Right to set the volume.", 300, 5.5):
+        note = T("settings.detail") + " Use Left and Right to set the volume."
+        if self.sel < len(rows) and rows[self.sel][1] == "hitstop":
+            note += " " + T("settings.hitstop_detail")
+        for ln in ui.wrap(note, 300, 5.5):
             ui.text(ln, 320, y, 5.5, C.TEXT_DIM, align="center", shadow=False)
             y += 8
         y += 10
-        ui.text("Save file", 320, y, 5.5, C.TEXT_DIM, align="center", shadow=False)
+        ui.text(T("settings.save_location"), 320, y, 5.5, C.TEXT_DIM, align="center",
+                shadow=False)
         y += 9
         for ln in ui.wrap(str(game.save_path()), 460, 4.5):
             ui.text(ln, 320, y, 4.5, C.TEXT_DIM, align="center", shadow=False)
             y += 7
 
+    def credits_layout(self):
+        """Where each line of the credits goes: [(text, x, y, size, colour, align)].
+
+        The notes are wrapped to the screen width, and their text shrinks a
+        step at a time until everything ends above the "back" hint.
+        """
+        ui = self.ui
+        rows, y = [], 26
+        for i, ln in enumerate(content.story()["credits"]):
+            if i == 0:
+                rows.append((ln, 320, y, 8, C.GOLD, "center"))
+                y += 16
+            else:
+                rows.append((ln, 320, y, 6, C.TEXT, "center"))
+                y += 11
+        top = y + 6
+        for size in (6, 5.5, 5, 4.5, 4):
+            notes, y = [], top
+            for para in CREDITS_NOTES:
+                for ln in ui.wrap(para, 520, size):
+                    notes.append((ln, 60, y, size, C.TEXT_DIM, "left"))
+                    y += size * 1.25
+                y += 4
+            if y - 4 <= CREDITS_BOTTOM:
+                break
+        return rows + notes
+
     def draw_credits(self) -> None:
         ui = self.ui
-        y = 30
-        for ln in content.story()["credits"]:
-            ui.text(ln, 320, y, 8 if y == 30 else 6.5, C.GOLD if y == 30 else C.TEXT,
-                    align="center")
-            y += 16
-        y += 6
-        for ln in ("Art: original 16x16 pixel sprites, tiles, hut markers and 128x72 service "
-                   "backdrops drawn programmatically by ChatGPT (assets/pixels.json); see "
-                   "prototype_v3/LICENSES.md and ART_V1.md.",
-                   "Combat engine: V3.1 fixed-step simulation (Claude, reviewed by ChatGPT). "
-                   "Campaign implementation V1: Claude. Story, campaign data, equipment design "
-                   "and guardian profiles: ChatGPT with owner direction."):
-            y = ui.para(ln, 80, y, 480, 6, C.TEXT_DIM) + 6
+        for ln, x, y, size, col, align in self.credits_layout():
+            ui.text(ln, x, y, size, col, align=align, shadow=align == "center")
         ui.text("[Esc / Enter / Click] back", 320, 340, 5.5, C.TEXT_DIM, align="center")
 
     def draw_defeat(self) -> None:
@@ -1315,18 +1420,17 @@ class CampaignApp:
             return
         ui.dim(170)
         ui.panel(180, 110, 280, 130, accent=C.HOSTILE)
-        ui.text("DEFEATED", 320, 120, 14, C.HOSTILE, align="center")
-        ui.para("No reward is granted for a loss. Retry from the last safe checkpoint, or "
-                "return home.", 196, 142, 248, 6, C.TEXT)
-        ui.button(220, 180, 200, 20, "Retry from checkpoint", action=0, selected=self.sel == 0)
-        ui.button(220, 206, 200, 20, "Return home", action=1, selected=self.sel == 1)
+        ui.text(T("defeat.title"), 320, 120, 14, C.HOSTILE, align="center")
+        ui.para(T("defeat.body"), 196, 142, 248, 6, C.TEXT)
+        ui.button(220, 180, 200, 20, T("defeat.retry"), action=0, selected=self.sel == 0)
+        ui.button(220, 206, 200, 20, T("defeat.return"), action=1, selected=self.sel == 1)
 
     def draw_victory(self) -> None:
         ui = self.ui
         s = self.camp.state if self.camp else None
         ui.dim(190)
         ui.panel(150, 80, 340, 190, accent=C.GOLD)
-        ui.text("THE CROWN IS YOURS", 320, 92, 14, C.GOLD, align="center")
+        ui.text(T("victory.title"), 320, 92, 14, C.GOLD, align="center")
         if s:
             img = self.assets.image("props/crown", (48, 48))
             if img is not None:
@@ -1336,10 +1440,10 @@ class CampaignApp:
                 self.screen.blit(big, (x, y))
             ui.text(content.story()["routes"][s.route]["name"], 320, 170, 7, C.TEXT,
                     align="center")
-            ui.text(f"Final hand: {content.enemy(s.final_god)['name']}   Gold {s.gold}", 320,
+            ui.text(T("victory.god", god=content.enemy(s.final_god)["name"], gold=s.gold), 320,
                     184, 6, C.TEXT_DIM, align="center")
-        ui.button(220, 210, 200, 20, "Credits", action=0, selected=self.sel == 0)
-        ui.button(220, 236, 200, 20, "Home", action=1, selected=self.sel == 1)
+        ui.button(220, 210, 200, 20, T("victory.credits"), action=0, selected=self.sel == 0)
+        ui.button(220, 236, 200, 20, T("victory.return"), action=1, selected=self.sel == 1)
 
 
 def main(argv=None) -> int:

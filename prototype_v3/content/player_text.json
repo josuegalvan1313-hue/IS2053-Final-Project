@@ -1,0 +1,505 @@
+{
+  "_source": "Player-facing copy from packages/PKG-004-text-revision (items.final.json, ui.final.json); developer notes removed.",
+  "items": {
+    "swift": {
+      "category": "Weapon",
+      "description": "A quick, dependable sword. Chain two cuts into a longer thrust; missing a strike leaves you recovering longer.",
+      "stats": "3-hit combo · 8 / 8 / 14 damage"
+    },
+    "heavy": {
+      "category": "Weapon",
+      "description": "Slow, sweeping blows that wear down enemy guard and can catch several foes. Hits below 15 damage still hurt but cannot interrupt a committed swing, unless they defeat you.",
+      "stats": "2-hit combo · 22 / 28 damage · Guard damage 40 / 55"
+    },
+    "spear": {
+      "category": "Weapon",
+      "description": "A long-reaching weapon with two narrow thrusts. Its focused strikes cover less of the area around you than broad swings.",
+      "stats": "2-hit combo · 10 / 15 damage"
+    },
+    "champion_blade": {
+      "category": "Relic weapon",
+      "description": "Two cuts followed by a forward lunge. The final attack sends an ethereal echo ahead, even if the swing misses.",
+      "stats": "3-hit combo · 9 / 9 / 15 damage · Echo: 10 damage"
+    },
+    "kite": {
+      "category": "Shield",
+      "description": "Hold right click to block from the front. Raise the shield just before impact to parry. A melee parry exposes the attacker. Blocking drains guard, and some spells still deal chip damage.",
+      "stats": "Parry window: 0.18 s · Chip = damage through guard"
+    },
+    "wall": {
+      "category": "Rock tool",
+      "description": "Raise a temporary stone barrier in front of you. It stops ordinary projectiles and blocks melee attacks through the wall. You cannot guard or parry with this tool.",
+      "stats": "3 s duration · 6 s cooldown"
+    },
+    "sling": {
+      "category": "Rock tool",
+      "description": "Launch a magical stone that damages enemies and wears down their guard. An ordinary block lets 30% through. You cannot block or parry with this tool.",
+      "stats": "9 damage · 12 guard damage · 1.6 s cooldown"
+    },
+    "bastion_shield": {
+      "category": "Relic shield",
+      "description": "A shield that grants a temporary ward after a successful parry. The ward absorbs one incoming hit, then vanishes.",
+      "stats": "Normal shield · Ward lasts up to 3 s"
+    },
+    "bolt": {
+      "category": "Spell",
+      "description": "Fire a straight magical projectile. An ordinary block still lets some damage through and drains a large amount of guard.",
+      "stats": "14 damage · 30 guard damage · 40% through guard · 2.4 s cooldown"
+    },
+    "glyph": {
+      "category": "Spell",
+      "description": "Mark a spot with a rune that bursts after a short delay, damaging enemies inside it. Shields cannot block the burst.",
+      "stats": "24 damage per foe · 0.85 s delay · 5 s cooldown"
+    },
+    "frost_ring": {
+      "category": "Spell",
+      "description": "Create a circle of frost at your position. It bursts shortly after casting, damaging enemies inside. Shields cannot block it.",
+      "stats": "14 damage per foe · 0.25 s delay · 5.5 s cooldown"
+    },
+    "starfall": {
+      "category": "Spell",
+      "description": "Mark a wide area for a delayed celestial impact. Enemies inside take heavy magical damage that bypasses ordinary shields.",
+      "stats": "30 damage per foe · 1.3 s delay · 7 s cooldown"
+    },
+    "twin_wisp": {
+      "category": "Spell",
+      "description": "Release two magical orbs in a narrow spread. Each can hit one foe, and both can hit the same foe. Ordinary blocks let 40% through.",
+      "stats": "8 damage per orb · 16 guard damage per orb · 3.2 s cooldown"
+    },
+    "echo_tome": {
+      "category": "Relic spell",
+      "description": "Summon a stationary echo that fires up to two orbs at the nearest foe before fading. Casting again replaces your previous echo.",
+      "stats": "8 damage per orb · 9 s cooldown · Up to 3 s duration"
+    },
+    "tonic": {
+      "category": "Consumable",
+      "description": "Restore up to 35 HP over 3 seconds. Taking damage cancels the remaining healing; a clean block, parry or dodge does not. Carry it until needed, even in a fight.",
+      "stats": "20 gold · Two purchases per area"
+    },
+    "rest": {
+      "category": "Service",
+      "description": "Restore up to 50 HP immediately. You can rest once in each area.",
+      "stats": "30 gold · Once per area"
+    }
+  },
+  "variants": {
+    "swift:quickstep_rune": {
+      "category": "Weapon",
+      "description": "A short cut followed by a long stepping thrust. This faster two-hit combo replaces the sword's ordinary three strikes.",
+      "stats": "2-hit combo · 7 / 12 damage"
+    },
+    "spear:quickstep_rune": {
+      "category": "Weapon",
+      "description": "A quick jab followed by a forward lunge. This two-hit combo gives up some reach for a faster opening and a longer step.",
+      "stats": "2-hit combo · 8 / 13 damage"
+    },
+    "sling:orbit_rune": {
+      "category": "Rock tool",
+      "description": "Launch two magical stones in a narrow spread instead of one. Both can hit the same foe. You cannot block or parry.",
+      "stats": "9 damage per stone · 12 guard damage per stone · 1.6 s cooldown"
+    }
+  },
+  "runes": {
+    "crescent_rune": {
+      "description": "The final attack of your combo sends a short-range crescent of magic forward, in addition to the normal strike.",
+      "stats": "7 bonus projectile damage if it hits",
+      "eligible": "Wayfarer's Sword, Granite Hammer, Astral Spear",
+      "price": 35,
+      "available": "Initially"
+    },
+    "quickstep_rune": {
+      "description": "Replace the normal combo with a faster two-hit sequence ending in a long forward step. The new strikes deal different damage from the original.",
+      "stats": "Changes the moveset; see the equipped weapon's combo",
+      "eligible": "Wayfarer's Sword, Astral Spear",
+      "price": 35,
+      "available": "Initially"
+    },
+    "aftershock_rune": {
+      "description": "Your combo's final attack leaves a rune ahead of you. It bursts a moment later and damages enemies inside, even through ordinary shields.",
+      "stats": "10 damage per foe · 0.45 s delay",
+      "eligible": "Granite Hammer, Astral Spear",
+      "price": 40,
+      "available": "After Bastion"
+    },
+    "mirror_rune": {
+      "description": "A successful parry sends a magical pulse in the direction you are aiming. The parry still stops the original attack.",
+      "stats": "10 pulse damage if it hits",
+      "eligible": "Kite Shield",
+      "price": 35,
+      "available": "Initially"
+    },
+    "echo_wall": {
+      "description": "When your stone wall expires naturally, it leaves a rune that bursts shortly afterward. Shields cannot block the burst.",
+      "stats": "10 damage per foe · 0.35 s delay",
+      "eligible": "Boulder Wall",
+      "price": 35,
+      "available": "Initially"
+    },
+    "orbit_rune": {
+      "description": "Launch two magical stones in a narrow spread instead of one. Both can hit the same foe; you still cannot block or parry.",
+      "stats": "9 damage per stone · 1.6 s cooldown",
+      "eligible": "Runestone Slingshot",
+      "price": 35,
+      "available": "Initially"
+    }
+  },
+  "workshop_footer": "One rune per owned weapon or Rock tool. A new rune replaces the old one; the previous cost is not refunded. Relics cannot be inscribed.",
+  "tonic_secondary": "Additional tonics add to the remaining heal at the same rate. Unused tonics carry between areas; healing in progress does not.",
+  "covenants": {
+    "kharos": {
+      "tagline": "Defense that answers back.",
+      "card": "Build Resolve by blocking, parrying, stopping a bolt with Boulder Wall, or dodging with the slingshot equipped. After Bastion, your next swing spends Resolve on a damaging pulse. After the Scribe, spending it also grants a brief one-hit ward.",
+      "locked": "Resolve builds, but cannot be spent until the first seal opens.",
+      "rank1": "Resolve unlocked: your next melee swing creates a delayed pulse (10 damage per foe).",
+      "rank2": "Spending Resolve also grants a ward for up to 2 seconds.",
+      "detail": "A ward absorbs one incoming hit. Resolve does not stack.",
+      "hud_locked": "Resolve locked",
+      "hud_ready": "Resolve ready",
+      "hud_empty": "Resolve empty"
+    },
+    "veyra": {
+      "tagline": "Alternate your spells.",
+      "card": "Alternate spells to turn your last mark into a spark. After Bastion, two different marks stay linked instead. After the Scribe, cast with both present to create two damaging circles and consume them.",
+      "locked": "Alternate two spells within 6 seconds to release a spark (7 damage if it hits).",
+      "rank1": "Two different marks can remain linked. Each lasts up to 6 seconds. The original spark no longer triggers.",
+      "rank2": "Cast with both marks present to create two delayed circles (10 damage per circle per foe) and consume the marks.",
+      "detail": "Rank 1 prepares the link; it does not deal additional damage by itself.",
+      "hud": "Marks {count}/{capacity}"
+    },
+    "syth": {
+      "tagline": "Strike, then move again.",
+      "card": "Dodging an attack, parrying or landing a combo's final hit builds Flow. After Bastion, a final hit with Flow refreshes your dash. After the Scribe, it also leaves a damaging echo.",
+      "locked": "Flow can build, but cannot be spent until the first seal opens.",
+      "rank1": "Flow unlocked: a final combo hit with Flow refreshes your dash cooldown.",
+      "rank2": "Spending Flow also creates a delayed circle at the hit foe (12 damage per foe).",
+      "detail": "Flow builds from successful dodges, parries and landed final strikes.",
+      "hud_locked": "Flow locked",
+      "hud_ready": "Flow ready",
+      "hud_empty": "Flow empty"
+    },
+    "unblessed": {
+      "tagline": "Your tools. Your choices.",
+      "card": "No divine upgrades. Claim or decline a unique relic after each guardian: Bastion's Aegis, Echo Necromancy or Ilyan's Edge. Use any ordinary equipment and choose which god to challenge at the end.",
+      "locked": "No covenant powers or ranks.",
+      "rank1": "Bastion's Aegis is available to claim.",
+      "rank2": "Echo Necromancy is available to learn. Ilyan's Edge is offered after the third guardian.",
+      "detail": "Relics are optional, exclusive to this path and not equipped automatically.",
+      "hud": "Unblessed"
+    }
+  },
+  "shared_covenant_footer": "Every path leads to the final challenge. Your covenant cannot be changed during this journey.",
+  "services": {
+    "store": "Supplies for the road. Buy equipment, carry healing tonics, or rest here.",
+    "workshop": "One rune can change how a tool works. Choose an inscription for a piece you own.",
+    "library": "Learn spells once. Equip two different spells to Q and E while you're safe."
+  },
+  "encounter_names": {
+    "vault_gate": "Gate Sentinels",
+    "archive_pages": "Wandering Scripts",
+    "vault_optional": "Lost Patrol",
+    "refuge_optional": "Refuge Keeper's Guard",
+    "archive_optional": "Uncatalogued Echoes",
+    "library_optional": "Keeper's Retinue",
+    "court_optional": "Lost Banner Company",
+    "champions_optional": "Forgotten Champions"
+  },
+  "guardian_phase_titles": {
+    "bastion": "Last Order",
+    "archivist_boss": "Deleted Witnesses",
+    "severed_champion": "One Last Dance"
+  },
+  "home": {
+    "new_game": "New game",
+    "continue": "Continue",
+    "training": "Training arena",
+    "settings": "Settings",
+    "credits": "Credits",
+    "quit": "Quit",
+    "new_warning": "Start a new journey? This replaces your current saved journey.",
+    "confirm_new": "Start new game",
+    "cancel": "Cancel",
+    "corrupt_button": "Back up save",
+    "corrupt_explanation": "Your save could not be read. Back up the damaged file, then start a new game.",
+    "corrupt_success": "Damaged save backed up to {path}. Start a new game.",
+    "save_failed": "Save failed. Your progress may not have been saved.",
+    "completions": "Recorded victories: {count}"
+  },
+  "settings": {
+    "title": "Settings",
+    "hitstop": "Impact pause",
+    "hitstop_detail": "Brief pause on hits.",
+    "shake": "Screen shake",
+    "hitboxes": "Show hitboxes (F3)",
+    "detail": "Settings apply to every journey.",
+    "save_location": "Save location",
+    "back": "Back"
+  },
+  "pause": {
+    "resume": "Resume",
+    "inventory": "Inventory",
+    "settings": "Settings",
+    "hitstop": "Impact pause: {state}",
+    "safe_return": "Save & return to title",
+    "combat_return": "Return to title",
+    "combat_warning": "Combat progress will be lost. Continue from the last checkpoint.",
+    "quit": "Quit game"
+  },
+  "defeat": {
+    "title": "DEFEATED",
+    "body": "Retry from your last checkpoint, or return to the title screen.",
+    "retry": "Retry from checkpoint",
+    "return": "Return to title"
+  },
+  "victory": {
+    "title": "THE CROWN IS YOURS",
+    "god": "God challenged: {god} · Gold: {gold}",
+    "credits": "Credits",
+    "return": "Return to title"
+  },
+  "inventory": {
+    "safe": "Equip owned weapons and Rock tools, choose your two spells, or use a tonic.",
+    "combat": "Equipment changes are locked during combat. You can still use a healing tonic.",
+    "equipped": "Equipped",
+    "unequipped": "Not equipped",
+    "carried": "{count} carried",
+    "spell_q": "Equipped Q",
+    "spell_e": "Equipped E",
+    "spell_unbound": "Not equipped",
+    "rune": "Rune: {name}",
+    "equip": "Equip",
+    "equip_q": "Equip to Q",
+    "equip_e": "Equip to E",
+    "use": "Use",
+    "back": "Back [Esc]"
+  },
+  "store": {
+    "owned": "Owned",
+    "equipped": "Equipped",
+    "price": "{price} gold",
+    "buy": "Buy",
+    "equip": "Equip",
+    "tonic_availability": "{price} gold · {purchased}/{limit} bought here · {carried} carried",
+    "rest_available": "Available",
+    "rest_used": "Already rested here",
+    "rest_label": "Rest by the lantern"
+  },
+  "workshop": {
+    "installed": "Installed",
+    "inscribe": "Inscribe",
+    "none": "No owned equipment can take the available runes. Relics cannot be inscribed.",
+    "replace": "Replaces {rune}; no refund."
+  },
+  "library": {
+    "learned": "Learned",
+    "equipped_q": "Equipped Q",
+    "equipped_e": "Equipped E",
+    "learn": "Learn",
+    "equip_q": "Equip to Q",
+    "equip_e": "Equip to E",
+    "price": "{price} gold"
+  },
+  "confirm": {
+    "buy": "Buy {item} for {price} gold?",
+    "learn": "Learn {spell} for {price} gold?",
+    "inscribe": "Inscribe {rune} for {price} gold?",
+    "replace": "Replaces {rune}; no refund.",
+    "rest": "Rest for {price} gold?",
+    "yes": "Confirm [Enter]",
+    "no": "Cancel [Esc]"
+  },
+  "transactions": {
+    "unavailable": "This item is not available here yet.",
+    "owned": "You already own this item.",
+    "known": "You already know this spell.",
+    "gold": "Not enough gold.",
+    "buy": "Purchased {item}.",
+    "buy_tonic": "Purchased a healing tonic. {carried} carried.",
+    "tonic_limit": "You have bought both available tonics in this area.",
+    "no_tonic": "You have no healing tonics.",
+    "full_hp": "Your health is already full.",
+    "tonic_use": "Healing started: up to {amount} HP. {carried} tonics left.",
+    "tonic_interrupted": "Healing interrupted — remaining healing lost.",
+    "rest_used": "You have already rested in this area.",
+    "rest": "Rested. Recovered {healed} HP.",
+    "equip": "Equipped {item}.",
+    "not_owned": "You don't own this item.",
+    "wrong_slot": "This item cannot be equipped in that slot.",
+    "rune_unavailable": "This rune cannot be applied to that equipment.",
+    "rune_installed": "This rune is already installed.",
+    "rune_success": "Inscribed {rune} on {item}.",
+    "spell_unavailable": "This spell is not available here yet.",
+    "learn": "Learned {spell}.",
+    "not_learned": "Learn this spell before equipping it.",
+    "duplicate_spell": "This spell is already equipped to {slot}. Choose a different spell.",
+    "spell_equipped": "Equipped {spell} to {slot}.",
+    "relic_exclusive": "Only the Unblessed may claim this relic.",
+    "relic_unavailable": "This relic is no longer available.",
+    "relic_claimed": "Claimed {relic}.",
+    "relic_learned": "Learned Echo Necromancy.",
+    "relic_declined": "Relic left behind."
+  },
+  "objective": {
+    "hub": "Prepare at the huts, then enter the trial.",
+    "required": "Defeat the foes at {name}.",
+    "group": "Defeat all foes ({remaining}/{total})",
+    "group_toast": "{name} — {total} foes",
+    "remaining": "Foes remaining: {remaining}/{total}",
+    "pending": "({pending} arriving)",
+    "exit_locked": "The exit is sealed. Clear {name} first.",
+    "exit_open": "Proceed to the exit",
+    "boss": "Defeat {name}",
+    "treasure": "Found {gold} gold.",
+    "reward": "Encounter cleared: +{gold} gold.",
+    "area_recovery": "Area cleared. Recovered {healed} HP.",
+    "guardian_recovery": "Guardian defeated. Recovered {healed} HP.",
+    "god_choice": "Choose the god you will challenge",
+    "god_auto": "Your patron will answer the final challenge.",
+    "god_selected": "Final challenge: {god}",
+    "relic_choice": "Claim {name}?",
+    "relic_warning": "Declining leaves it behind for this journey. Claimed relics are not equipped automatically.",
+    "claim": "Claim",
+    "decline": "Leave behind",
+    "exit": "EXIT",
+    "trial": "TO THE TRIAL",
+    "talk": "[F] Talk to {name}",
+    "service": "[F] {name}"
+  },
+  "hud": {
+    "hp": "HP",
+    "guard": "Guard",
+    "gold": "Gold",
+    "ward": "Ward {seconds}s",
+    "dash_ready": "Dash ready",
+    "dash_cooldown": "Dash {seconds}s",
+    "spell": "{key} {name}",
+    "rock": "RMB {name}",
+    "elite": "Elite {name}",
+    "rank": "Rank {rank}",
+    "ready": "Ready",
+    "short_names": {
+      "swift": "Sword",
+      "heavy": "Hammer",
+      "spear": "Spear",
+      "champion_blade": "Ilyan's Edge",
+      "kite": "Shield",
+      "wall": "Wall",
+      "sling": "Slingshot",
+      "bastion_shield": "Aegis",
+      "bolt": "Bolt",
+      "glyph": "Glyph",
+      "frost_ring": "Frost",
+      "starfall": "Starfall",
+      "twin_wisp": "Wisps",
+      "echo_tome": "Echo"
+    }
+  },
+  "feedback": {
+    "hit": "HIT {damage}",
+    "block": "BLOCK -{guard_damage} guard",
+    "chip": "CHIP {damage}",
+    "parry": "PARRY!",
+    "guard_break": "GUARD BROKEN",
+    "interrupted": "INTERRUPTED",
+    "armor": "UNINTERRUPTED",
+    "dodge": "DODGED",
+    "whiff": "MISS",
+    "exposed": "EXPOSED",
+    "ko": "DEFEATED",
+    "ward": "WARD READY",
+    "ward_break": "HIT ABSORBED",
+    "floor_pulse": "FLOOR PULSE",
+    "phase": "{title}",
+    "wall_invalid": "NO ROOM",
+    "resolve_spent": "RESOLVE PULSE",
+    "flow_step": "DASH READY",
+    "script_echo": "SCRIPT ECHO"
+  },
+  "state_badges": {
+    "ko": "DEFEATED",
+    "stagger": "EXPOSED",
+    "hitstun": "STAGGERED",
+    "dash": "DASHING",
+    "guard": "GUARDING",
+    "parry_window": "PARRY WINDOW",
+    "weapon:windup": "WINDUP",
+    "weapon:active": "SWING",
+    "weapon:recovery": "RECOVERING",
+    "spell:windup": "CASTING",
+    "spell:recovery": "RECOVERING",
+    "default": "READY"
+  },
+  "dialogue": {
+    "reveal": "Enter / Space / Click: reveal",
+    "next": "Enter / Space / Click: next",
+    "skip": "Esc: skip dialogue",
+    "tutorial_offer": "Begin the Lantern Lessons? (Optional)",
+    "tutorial_begin": "Begin lessons",
+    "tutorial_skip": "Skip",
+    "tutorial_continue": "Enter: continue",
+    "tutorial_end": "Backspace: end lessons",
+    "tutorial_complete": "Lantern Lessons complete.",
+    "archivist_talk": "Talk",
+    "archivist_training": "Lantern Lessons",
+    "archivist_leave": "Leave"
+  },
+  "training": {
+    "subtitle": "Training arena — practice a duel",
+    "mode": "Mode",
+    "player_weapon": "Your weapon",
+    "rival_weapon": "Rival weapon",
+    "personality": "Rival personality",
+    "pillars": "Pillars",
+    "start": "Start [Enter]",
+    "display_aliases": {
+      "swift": "Wayfarer's Sword",
+      "heavy": "Granite Hammer"
+    },
+    "damage_line": "Combo damage: {damage_list}",
+    "timing_header": "Windup / swing / recovery (s)",
+    "discipline_note": "Scissors: weapons. Rock: defense. Paper: spells. These describe equipment, not damage weaknesses.",
+    "controls": "WASD / arrows move · Mouse aim · LMB attack · RMB shield · Q/E spells · Space dash · Esc pause",
+    "alt_keys": "Alternate keys: J attack · Shift/K shield",
+    "debug": "F3 Hitboxes · F5 Impact pause",
+    "spectator": "Spectating · Tab slow motion · Space/Esc pause · F3 hitboxes",
+    "next_input": "Next input: {input}",
+    "rematch": "Rematch [R]",
+    "setup": "Setup [Enter]",
+    "time": "Time {seconds}s",
+    "draw": "DRAW",
+    "winner": "{name} WINS",
+    "personalities": {
+      "duelist": "Balanced opponent that watches distance, looks for openings and backs off after combos.",
+      "berserker": "Pressures often, guards less and is willing to trade hits.",
+      "warden": "Defensive opponent that favors blocks, parries and counterattacks.",
+      "arcanist": "Favors ranged spells and keeping distance."
+    },
+    "training_shield": "Hold right click to guard from the front. Raise the shield just before impact to parry. Blocking drains guard.",
+    "countdown": [
+      "3",
+      "2",
+      "1",
+      "GO!"
+    ],
+    "pause": {
+      "resume": "Resume",
+      "restart": "Restart round",
+      "setup": "Back to setup",
+      "shake": "Screen shake",
+      "hitstop": "Impact pause",
+      "exit": "Quit"
+    },
+    "mode_labels": {}
+  },
+  "glossary": {
+    "guard": "Blocking drains the guard meter. When it empties, your guard breaks.",
+    "chip": "Health lost through an ordinary block.",
+    "parry": "Raise a shield just before a blockable hit to negate it. A melee parry leaves the attacker exposed.",
+    "ward": "A temporary shield that absorbs one incoming hit.",
+    "exposed": "Temporarily unable to act or guard.",
+    "staggered": "Briefly unable to act after taking a hit.",
+    "windup": "Preparing an attack.",
+    "recovery": "The pause before your next action becomes available.",
+    "cooldown": "Time until an ability can be used again.",
+    "unblockable": "Bypasses ordinary guard; move away or evade it."
+  }
+}

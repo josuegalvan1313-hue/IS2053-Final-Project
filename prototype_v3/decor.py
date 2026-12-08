@@ -1,12 +1,17 @@
 """Decorations scattered around the dungeon maps.
 
-Barrels, crates, pots, gold, chests and burning torches. These are
-pictures only: the simulation never looks at them, so they do not block
-anybody and they cannot change a fight. They exist to make a room look lived
-in instead of being an empty box.
+Barrels, crates, pots and burning torches. These are pictures only: the
+simulation never looks at them, so they do not block anybody and they cannot
+change a fight. They exist to make a room look lived in instead of being an
+empty box.
+
+There are deliberately no chests or piles of gold among them. The only chests
+on a map are the real treasure markers the player can open, so anything that
+looks like loot really is loot.
 
 Where things go is decided once per map from a seed built out of the map's
-own id, so a floor looks the same every time you walk back into it.
+own id, size and theme, so a floor looks the same every time you walk back
+into it, in every play session.
 """
 import random
 
@@ -25,25 +30,27 @@ TILE = tileset.TILE
 # would stick three tiles out into the open floor and look like it was
 # standing up by itself. They only make sense against a wall drawn several
 # tiles tall, which these maps do not have.
+#
+# No chests here either: a chest you cannot open would look exactly like the
+# treasure chests that are real rewards.
 WALL_PROPS = [
     ("Objects", 18, 0, 2, 3),    # stacked crates
     ("Objects", 18, 0, 2, 3),
     ("Objects", 18, 3, 2, 2),    # barrels and a pot
     ("Objects", 18, 3, 2, 2),
-    ("Objects", 8, 0, 2, 2),     # closed chest
-    ("Objects", 10, 0, 2, 2),    # open chest full of gold
+    ("Objects", 16, 0, 2, 3),    # two crates side by side
+    ("Objects", 20, 2, 2, 2),    # crate, barrel and pots
 ]
 
-# Small things that sit out in the open.
+# Small things that sit out in the open. No coins: gold on the floor that
+# cannot be picked up reads as a reward the game refuses to give.
 FLOOR_PROPS = [
     ("Objects", 12, 4, 1, 1),    # pot
     ("Objects", 13, 4, 1, 1),    # small pot
     ("Objects", 15, 4, 1, 1),    # clay pot
     ("Objects", 16, 4, 1, 1),    # clay pot
-    ("Objects", 14, 0, 1, 1),    # pile of coins
-    ("Objects", 15, 0, 1, 1),    # small pile of coins
-    ("Objects", 18, 5, 1, 1),    # scattered coins
-    ("Objects", 12, 0, 2, 2),    # big pile of coins
+    ("Objects", 14, 4, 1, 1),    # little pot
+    ("Objects", 17, 4, 1, 1),    # little clay pot
 ]
 
 # The fire sheet is a grid: 4 kinds of fire across, 6 animation frames down.
@@ -56,6 +63,9 @@ FIRE_SPEED = 10.0       # frames per second
 # How much space to leave around doors, chests, shops and other things the
 # player needs to be able to see and click.
 KEEP_CLEAR = 46
+# No part of a decoration's picture may come closer than this to one of those
+# places either, so a tall crate stack or a torch flame cannot hang over them.
+PICTURE_CLEAR = 20
 
 
 def build(m: dict, keep_clear_points) -> tuple[list, list]:
@@ -71,12 +81,21 @@ def build(m: dict, keep_clear_points) -> tuple[list, list]:
     rnd = random.Random(_seed(m))
     walls = [(0, 0, w, 16), (0, h - 16, w, 16), (0, 0, 16, h), (w - 16, 0, 16, h)]
     walls += [tuple(o) for o in m.get("obstacles", [])]
-    blocked = list(keep_clear_points)
+    protected = [tuple(pt) for pt in keep_clear_points]
+    blocked = list(protected)
 
     props, fires = [], []
 
     def inside(x, y):
         return TILE <= x <= w - TILE * 2 and TILE <= y <= h - TILE * 2
+
+    def covers(px, py, pw, ph):
+        """True when a picture at (px, py), pw x ph pixels, would hide a protected place."""
+        for bx, by in protected:
+            if (px - PICTURE_CLEAR < bx < px + pw + PICTURE_CLEAR
+                    and py - PICTURE_CLEAR < by < py + ph + PICTURE_CLEAR):
+                return True
+        return False
 
     def free(x, y):
         """True when (x, y) is clear of doors, chests, other props and walls."""
@@ -132,22 +151,27 @@ def build(m: dict, keep_clear_points) -> tuple[list, list]:
             # here it reads as leaning against the front of it. Overlapping
             # anything else just looks like it is sunk into the stone.
             lean_on = wall_rect if side == "below" else None
-            if buried(left, top, pw, ph, lean_on):
+            if buried(left, top, pw, ph, lean_on) or covers(left, top, pw * TILE, ph * TILE):
                 continue
             picture = _piece(sheet, col, row, pw, ph)
             if picture is None:
                 continue
             props.append((picture, left, top))
             blocked.append((x, y))
-            # Often drop a small pot or some coins beside it.
+            # Often drop a small pot beside it.
             if rnd.random() < 0.5:
                 sx = left + (pw * TILE if rnd.random() < 0.5 else -TILE)
                 if free(sx, y) and not buried(sx, y, 1, 1, lean_on):
                     sheet, col, row, sw, shh = rnd.choice(FLOOR_PROPS)
                     small = _piece(sheet, col, row, sw, shh)
-                    if small is not None:
+                    if small is not None and not covers(sx, y - (shh - 1) * TILE,
+                                                        sw * TILE, shh * TILE):
                         props.append((small, sx, y - (shh - 1) * TILE))
                         blocked.append((sx, y))
+
+    def flame_covers(fx, fy):
+        """True when a fire drawn at (fx, fy) would hang over a protected place."""
+        return covers(fx - FIRE_W // 2, fy - FIRE_H + 10, FIRE_W, FIRE_H)
 
     # Torches mounted along the longer wall faces, spaced out to light the room.
     for wx, wy, ww, wh in walls:
@@ -155,19 +179,19 @@ def build(m: dict, keep_clear_points) -> tuple[list, list]:
             step = TILE * 5
             for x in range(int(wx) + step, int(wx + ww) - step // 2, step):
                 y = wy + wh
-                if inside(x, y) and free(x, y):
+                if inside(x, y) and free(x, y) and not flame_covers(x + TILE // 2, y):
                     fires.append((FIRE_TORCH, x + TILE // 2, y))
                     blocked.append((x, y))
         if wh >= TILE * 5:
             step = TILE * 5
             for y in range(int(wy) + step, int(wy + wh) - step // 2, step):
                 x = wx + ww
-                if inside(x, y) and free(x, y):
+                if inside(x, y) and free(x, y) and not flame_covers(x + TILE // 2, y):
                     fires.append((FIRE_TORCH, x + TILE // 2, y))
                     blocked.append((x, y))
 
-    # A handful of loose pots and coins out in the open, just enough to break
-    # up the floor without making the room look like a rubbish tip.
+    # A handful of loose pots out in the open, just enough to break up the
+    # floor without making the room look like a rubbish tip.
     for _ in range(max(3, (w * h) // 90000)):
         x = rnd.randrange(TILE * 2, max(TILE * 3, w - TILE * 2), TILE)
         y = rnd.randrange(TILE * 2, max(TILE * 3, h - TILE * 2), TILE)
@@ -175,7 +199,7 @@ def build(m: dict, keep_clear_points) -> tuple[list, list]:
             continue
         sheet, col, row, pw, ph = rnd.choice(FLOOR_PROPS)
         picture = _piece(sheet, col, row, pw, ph)
-        if picture is not None:
+        if picture is not None and not covers(x, y, pw * TILE, ph * TILE):
             props.append((picture, x, y))
             blocked.append((x, y))
 
@@ -183,10 +207,13 @@ def build(m: dict, keep_clear_points) -> tuple[list, list]:
     for _ in range(2):
         x = rnd.randrange(TILE * 5, max(TILE * 6, w - TILE * 5), TILE)
         y = rnd.randrange(TILE * 5, max(TILE * 6, h - TILE * 5), TILE)
-        if free(x, y):
+        if free(x, y) and not flame_covers(x, y):
             fires.append((FIRE_BRAZIER, x, y))
             blocked.append((x, y))
 
+    # Without a readable fire sheet there is nothing to animate. The spots
+    # were still reserved above, so the crates and pots stay where they are.
+    fires = [f for f in fires if fire_picture(f[0], 0.0) is not None]
     return props, fires
 
 
@@ -199,26 +226,25 @@ def fire_picture(kind: int, seconds: float):
     frame = int(seconds * FIRE_SPEED) % FIRE_FRAMES
     key = (kind, frame)
     if key not in _fire_cache:
-        sheet = tileset.sheet("fire_animation")
-        if sheet is None:
-            _fire_cache[key] = None
-        else:
-            piece = pygame.Surface((FIRE_W, FIRE_H), pygame.SRCALPHA)
-            piece.blit(sheet, (0, 0), (kind * FIRE_W, frame * FIRE_H, FIRE_W, FIRE_H))
-            _fire_cache[key] = piece
+        # None when the sheet is missing, or too small to hold this frame.
+        _fire_cache[key] = tileset.region("fire_animation", kind * FIRE_W, frame * FIRE_H,
+                                          FIRE_W, FIRE_H)
     return _fire_cache[key]
+
+
+def reset() -> None:
+    """Forget every loaded picture, so the next map reads the files again."""
+    _fire_cache.clear()
+    tileset.reset()
 
 
 def _piece(sheet_name, col, row, tiles_w, tiles_h):
     """Cut a prop, which may be several tiles wide and tall, out of a sheet."""
-    sheet = tileset.sheet(sheet_name)
-    if sheet is None:
-        return None
-    piece = pygame.Surface((tiles_w * TILE, tiles_h * TILE), pygame.SRCALPHA)
-    piece.blit(sheet, (0, 0), (col * TILE, row * TILE, tiles_w * TILE, tiles_h * TILE))
-    return piece
+    # None when the sheet is missing or the prop would reach past its edge.
+    return tileset.region(sheet_name, col * TILE, row * TILE, tiles_w * TILE, tiles_h * TILE)
 
 
 def _seed(m: dict) -> int:
-    """A number that is always the same for the same map."""
-    return abs(hash((m.get("id", ""), tuple(m["size"])))) & 0xFFFF
+    """A number that is always the same for the same map, in every session."""
+    return tileset.stable_seed("decor", m.get("id", ""), list(m["size"]),
+                               m.get("theme", "slate"))
