@@ -58,6 +58,38 @@ class Display:
         return ((mx - self.ox) / self.scale - self.shake[0],
                 (my - self.oy) / self.scale - self.shake[1])
 
+    # ---- mouse aim ----------------------------------------------------
+    AIM_RAMP_PX = 28.0        # window margin over which the extension eases in
+    AIM_OVERTRAVEL = 260.0    # world px added once the cursor is hard against an edge
+
+    @staticmethod
+    def _edge_push(dist: float, ramp: float, amount: float) -> float:
+        """Eased extension for a cursor `dist` window pixels from an edge."""
+        if dist >= ramp:
+            return 0.0
+        t = (ramp - max(0.0, dist)) / ramp
+        return amount * t * t
+
+    def aim_point(self, mx: float, my: float) -> tuple[float, float]:
+        """Cursor in world space, extended past any window edge it is pinned to.
+
+        The canvas is letterboxed by an INTEGER scale, so at window sizes that
+        are exact multiples of it (1280x720, 1920x1080, 2560x1440) there is no
+        letterbox and the cursor stops at the canvas edge. The arena floor sits
+        16 px above that edge, so a fighter standing on the floor can only be
+        aimed about 6 degrees downward -- while AI fighters, which aim in world
+        coordinates, turn freely. Extending the aim point past a pinned edge
+        restores the full angular range. The ramp keeps it continuous, and a
+        cursor more than AIM_RAMP_PX from every edge is untouched.
+        """
+        wx, wy = self.screen_to_world(mx, my)
+        ramp, amt = self.AIM_RAMP_PX, self.AIM_OVERTRAVEL
+        wx -= self._edge_push(mx, ramp, amt)
+        wx += self._edge_push(self.win_w - 1 - mx, ramp, amt)
+        wy -= self._edge_push(my, ramp, amt)
+        wy += self._edge_push(self.win_h - 1 - my, ramp, amt)
+        return wx, wy
+
     # ---- UI layout space (no shake) -----------------------------------
     def ui(self, x: float, y: float) -> tuple[int, int]:
         return int(round(self.ox + x * self.scale)), int(round(self.oy + y * self.scale))

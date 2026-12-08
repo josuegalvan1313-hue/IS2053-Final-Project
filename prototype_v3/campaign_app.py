@@ -735,7 +735,7 @@ class CampaignApp:
         can_guard = self.camp.player.loadout.can_guard
         held = can_guard and (self.guard_mouse or any(
             key in k for key in (pg.K_LSHIFT, pg.K_RSHIFT, pg.K_k)))
-        return Command(move=(float(mx), float(my)), aim=self.disp.screen_to_world(*self.mouse),
+        return Command(move=(float(mx), float(my)), aim=self.disp.aim_point(*self.mouse),
                        attack=p["attack"], guard=held or (can_guard and p["guard_tap"]),
                        spell=(p["q"], p["e"], p["rock"]), dash=p["dash"])
 

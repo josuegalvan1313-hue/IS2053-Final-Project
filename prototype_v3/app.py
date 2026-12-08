@@ -184,7 +184,7 @@ class App:
     def human_command(self) -> Command:
         """Command for the next simulation step (pending edges included)."""
         p = self.pending
-        return Command(move=self._move_vec(), aim=self.disp.screen_to_world(*self.mouse),
+        return Command(move=self._move_vec(), aim=self.disp.aim_point(*self.mouse),
                        attack=p["attack"],
                        # Review V3-R03: a guard press that was released before any step
                        # ran still reaches the sim once (the sim keeps a tapped guard up
