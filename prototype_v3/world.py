@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import config as C
 from . import gear
@@ -135,10 +135,21 @@ class WorldArena(Arena):
 
     # ------------------------------------------------------------ encounters
     @property
+    def enemies(self) -> list[Fighter]:
+        """Live hostile fighters in stable spawn order (PKG-002)."""
+        return [f for f in self.fighters[1:] if not f.ko]
+
+    @property
     def rival(self) -> Fighter | None:
-        return self.fighters[1] if len(self.fighters) > 1 else None
+        """Legacy 1v1 accessor: the first live enemy (the boss in boss encounters)."""
+        en = self.enemies
+        return en[0] if en else None
 
     def begin_encounter(self, rival: Fighter, zone) -> None:
+        self.begin_group([rival], zone)
+
+    def begin_group(self, rivals, zone) -> None:
+        """Seal `zone` and start an encounter with one or more hostile fighters."""
         z = Rect(*zone)
         self.zone = z
         self.seal = [Rect(z.x - WALL_T, z.y - WALL_T, z.w + 2 * WALL_T, WALL_T),
@@ -147,10 +158,19 @@ class WorldArena(Arena):
         p = self.player
         p.x = clamp(p.x, z.x + 14, z.right - 14)
         p.y = clamp(p.y, z.y + 14, z.bottom - 14)
-        rival.fid = 1
-        self.fighters = [p, rival]
+        self.fighters = [p]
+        self.next_fid = 1
+        self.pending_spawns = 0
         self.clear_effects()
         self.winner = None
+        for r in rivals:
+            self.add_enemy(r)
+
+    def add_enemy(self, f: Fighter) -> None:
+        """Add one hostile fighter with a fresh, never reused fid."""
+        f.fid = getattr(self, "next_fid", 1)
+        self.next_fid = f.fid + 1
+        self.fighters.append(f)
 
     def end_encounter(self) -> None:
         self.fighters = [self.player]
@@ -188,18 +208,47 @@ class WorldArena(Arena):
         for f in self.fighters:
             f.ward = max(0.0, getattr(f, "ward", 0.0) - dt)
             self._update_fighter(f, commands.get(f.fid) or Command(), dt)
-        if len(self.fighters) == 2:
-            self._separate()
+        self._separate()
         self._update_effects(dt)
         self._update_extras(dt)
         if self.director is not None:
             self.director.update(dt)
         self._hooks(self.events[n0:])
-        if len(self.fighters) == 2:
-            p, r = self.fighters
-            if p.ko or r.ko:
-                self.winner = -1 if (p.ko and r.ko) else (1 if p.ko else 0)
+        if self.zone is not None or self.player.ko:
+            self._retire_defeated()
+            p = self.player
+            if p.ko:
+                self.winner = 1                   # any player KO is a defeat, even a trade
+            elif not self.enemies and not getattr(self, "pending_spawns", 0):
+                self.winner = 0
+            if self.winner is not None:
                 self.emit("round_over", winner=self.winner)
+
+    def _retire_defeated(self) -> None:
+        """Remove KO'd enemies after this step's contacts were applied, with every
+        effect they still own (bolts, glyphs, barriers, servants)."""
+        dead = [f for f in self.fighters[1:] if f.ko]
+        for f in dead:
+            self.clear_effects(owner=f)
+        if dead:
+            self.fighters = [f for f in self.fighters if f is self.player or not f.ko]
+
+    def _separate(self) -> None:
+        """Pairwise body separation of every live, non-dashing fighter (V3.1 rule)."""
+        live = [f for f in self.fighters if not f.ko and f.dash_time <= 0]
+        for i in range(len(live)):
+            for j in range(i + 1, len(live)):
+                a, b = live[i], live[j]
+                dx, dy = b.x - a.x, b.y - a.y
+                d = math.hypot(dx, dy)
+                mind = a.collider + b.collider
+                if d < mind:
+                    ux, uy = norm(dx, dy) if d > 1e-6 else (1.0, 0.0)
+                    push = (mind - d) / 2
+                    self._move(a, -ux * push / C.SIM_DT, -uy * push / C.SIM_DT, C.SIM_DT,
+                               raw=True)
+                    self._move(b, ux * push / C.SIM_DT, uy * push / C.SIM_DT, C.SIM_DT,
+                               raw=True)
 
     def _update_effects(self, dt: float) -> None:
         before = {b.id: b for b in self.bolts}

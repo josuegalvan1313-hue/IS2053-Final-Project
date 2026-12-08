@@ -20,6 +20,7 @@ from . import content, gear
 from .game import GameState
 from .rival import RivalController
 from .sim import Command
+from . import groups
 from .world import BossDirector, WorldArena, make_fighter
 
 HUT_RADIUS = content.campaign()["service_huts"]["radius"]
@@ -47,7 +48,11 @@ class Campaign:
         self.mode = "explore"              # explore | encounter | defeat | victory
         self.frame_events: list = []
         self.encounter = None              # active encounter dict
-        self.controller = None
+        self.controller = None             # legacy/boss controller (fid 1)
+        self.controllers: dict = {}        # PKG-002: one controller per live enemy fid
+        self.pending: list = []            # PKG-002: (enemy_id, tier) waiting to spawn
+        self.group_total = 0
+        self.budget = None
         self.enemy_id = ""
         self.tutorial = None               # index into tutorial steps, or None
         self.tut_dist = 0.0
@@ -211,8 +216,8 @@ class Campaign:
             return
         w = self.world
         cmds = {0: cmd}
-        if self.mode == "encounter" and w.rival is not None:
-            cmds[1] = self.controller.command(w.view(1), dt)
+        if self.mode == "encounter":
+            self._enemy_commands(cmds, dt)
         px, py = self.player.x, self.player.y
         hp_before = self.player.hp
         w.step(dt, cmds)
@@ -228,6 +233,8 @@ class Campaign:
         if self.tutorial is not None:
             self._tutorial_events(evs, math.hypot(self.player.x - px, self.player.y - py))
         if self.mode == "encounter":
+            if self.budget is not None and w.winner is None:
+                self._after_group_step()
             for ev in evs:
                 if ev.kind == "phase":
                     self._phase_lines(ev["index"])
@@ -301,6 +308,10 @@ class Campaign:
         s, w, p = self.state, self.world, self.player
         p.x, p.y = self.safe_pos
         self.save()                                    # checkpoint just outside the zone
+        members = groups.group_for(enc)
+        if members:
+            self._start_group(enc, members)
+            return
         eid = self.enemy_for(enc)
         data = content.enemy(eid)
         prof = data.get("profile", {})
@@ -325,6 +336,8 @@ class Campaign:
         w.begin_encounter(rival, z)
         self.controller = RivalController(1, seed=s.seed + len(s.cleared) * 13 + 5,
                                           personality=pers)
+        self.controllers = {rival.fid: self.controller}
+        self.pending, self.group_total, self.budget = [], 1, None
         if enc.get("boss"):
             w.director = BossDirector(w, rival, eid, data, self.controller)
         self.encounter = enc
@@ -344,6 +357,93 @@ class Campaign:
             else:
                 self.toast(f"{enc['name']}: {data['name']}")
 
+    # ------------------------------------------------------------ groups (PKG-002)
+    @property
+    def enemies_remaining(self) -> int:
+        return len(self.world.enemies) + len(self.pending) if self.mode == "encounter" else 0
+
+    @property
+    def is_group(self) -> bool:
+        return self.mode == "encounter" and self.budget is not None
+
+    def _start_group(self, enc: dict, members) -> None:
+        s, w = self.state, self.world
+        roster = groups.build_roster(members)
+        w.begin_group([], enc["zone"])
+        self.controllers = {}
+        self.controller = None
+        self.pending = list(roster)
+        self.group_total = len(roster)
+        self.budget = groups.AttackBudget()
+        self.spawn_seed = s.seed * 1009 + len(s.cleared) * 97 + 11
+        self._spawn_pending(first=True)
+        self.encounter = enc
+        self.enemy_id = roster[0][0]
+        self.mode = "encounter"
+        line = content.story()["encounter_dialogue"].get(enc["id"])
+        if line:
+            self.say([line])
+        else:
+            self.toast(f"{enc['name']}: {self.group_total} foes")
+
+    def _spawn_pending(self, first: bool = False) -> None:
+        """Spawn waiting members while below max_alive and legal space exists. Members
+        that do not fit wait (bounded, deterministic); the encounter cannot finish
+        while any are pending."""
+        w = self.world
+        cap = groups.data()["limits"]["max_alive"]
+        room = min(cap - len(w.enemies), len(self.pending))
+        if room <= 0:
+            return
+        self.spawn_seed += 1
+        pts = groups.spawn_points(w, room, w.bounds, (self.player.x, self.player.y),
+                                  self.spawn_seed)
+        if not pts and not w.enemies:
+            # documented safe fallback: nobody alive and no spot at the normal distance
+            # from the player -> accept any legal spot at least 40 px away (no softlock)
+            pts = groups.spawn_points(w, room, w.bounds, (self.player.x, self.player.y),
+                                      self.spawn_seed, min_player=40.0)
+        for (x, y) in pts:
+            eid, tier = self.pending.pop(0)
+            f = groups.make_enemy(eid, tier, x, y)
+            f.facing = math.atan2(self.player.y - y, self.player.x - x)
+            w.add_enemy(f)
+            from .rival import PERSONALITIES
+            ctrl = RivalController(f.fid, seed=self.spawn_seed * 31 + f.fid,
+                                   personality=f.personality)
+            if tier == "normal":
+                ctrl.p = groups.pace(PERSONALITIES[ctrl.personality])
+            self.controllers[f.fid] = ctrl
+            if not first:
+                w.emit("enemy_spawn", fighter=f)
+        w.pending_spawns = len(self.pending)
+
+    def _enemy_commands(self, cmds: dict, dt: float) -> None:
+        w = self.world
+        en = w.enemies
+        for f in en:                                   # every view from the pre-step state
+            ctrl = self.controllers.get(f.fid)
+            if ctrl is not None:
+                cmds[f.fid] = ctrl.command(w.view(f.fid), dt)
+        if self.budget is not None:
+            near = groups.engaged(en, self.player)
+            for f in en:
+                c = cmds.get(f.fid)
+                if c is None:
+                    continue
+                if f.fid not in near and not groups.committed(f):
+                    groups.hold_back(f, self.player, c)
+                elif getattr(f, "tier", "") == "normal":
+                    c.move = groups.ally_nudge(f, en, c.move)
+            self.budget.filter(en, cmds)
+
+    def _after_group_step(self) -> None:
+        live = {f.fid for f in self.world.enemies}
+        for fid in [k for k in self.controllers if k not in live]:
+            del self.controllers[fid]                  # retired with its fighter
+        if self.pending:
+            self._spawn_pending()
+
     def _phase_lines(self, index: int) -> None:
         story = content.story()
         if self.encounter.get("final"):
@@ -361,6 +461,7 @@ class Campaign:
         s = self.state
         hp = self.player.hp
         w.end_encounter()
+        self.controllers, self.pending, self.budget = {}, [], None
         self.player.hp = max(1.0, hp)
         self.mode = "explore"
         self.encounter = None

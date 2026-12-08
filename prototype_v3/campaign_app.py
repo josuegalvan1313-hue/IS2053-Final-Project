@@ -959,7 +959,9 @@ class CampaignApp:
         ui.text(f"{c.map['name']}  -  {self.objective()}", 634, 20.3, 4.8, C.TEXT_DIM,
                 align="right")
         r = c.world.rival
-        if r is not None:
+        if c.is_group:
+            self.draw_group_hud()                     # PKG-002: count + one bar per foe
+        elif r is not None:
             ui.panel(170, 33, 300, 18, accent=C.HOSTILE)
             title = c.world.director.title if c.world.director else ""
             ui.text(r.name + (f" — {title}" if title else ""), 320, 34, 5.5, C.HOSTILE,
@@ -995,10 +997,30 @@ class CampaignApp:
             ui.text(("[Enter] continue   " if ack else "") + "[Backspace] end lessons", 512, 293,
                     4.8, C.TEXT_DIM, align="right")
 
+    def draw_group_hud(self) -> None:
+        """PKG-002 group indicator: remaining/total and a small HP bar per live foe
+        (elites in gold, listed first). Boss encounters keep the single boss bar."""
+        ui, c = self.ui, self.camp
+        en = sorted(c.world.enemies, key=lambda f: (not getattr(f, "elite", False), f.fid))
+        ui.panel(170, 33, 300, 20, accent=C.HOSTILE)
+        waiting = len(c.pending)
+        ui.text(f"Foes remaining {c.enemies_remaining}/{c.group_total}"
+                + (f"  ({waiting} arriving)" if waiting else ""), 320, 34, 5.5, C.HOSTILE,
+                align="center")
+        n = max(1, len(en))
+        bw = min(70.0, 288.0 / n - 3)
+        x = 320 - (bw + 3) * n / 2
+        for f in en:
+            col = C.GOLD if getattr(f, "elite", False) else C.HP_COL
+            ui.bar(x, 44, bw, 4, f.hp / f.max_hp, col)
+            x += bw + 3
+
     def objective(self) -> str:
         c = self.camp
         m = c.map
         if c.mode == "encounter":
+            if c.is_group or c.world.rival is None:
+                return f"Defeat all foes ({c.enemies_remaining}/{c.group_total} left)"
             return "Defeat " + c.world.rival.name
         if m.get("kind") == "hub":
             return "Prepare, then take the east exit"

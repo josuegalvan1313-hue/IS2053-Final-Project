@@ -53,10 +53,14 @@ def win_encounter(c: Campaign, enc: dict, pick: int = 0, warm: int = 30) -> None
     for _ in range(warm):
         c.update(DT, Command())
         drain(c, pick)
-    r = c.world.rival
-    r.hp, r.ko = 0.0, True                         # TEST-ONLY win injection
-    c.update(DT, Command())
-    drain(c, pick)
+    for _ in range(12):                            # PKG-002: every foe and every wave
+        if c.mode != "encounter":
+            break
+        for r in c.world.enemies:
+            r.hp, r.ko = 0.0, True                 # TEST-ONLY win injection
+        c.player.hp = c.player.max_hp
+        c.update(DT, Command())
+        drain(c, pick)
 
 
 def walk_exit(c: Campaign, pick: int = 0) -> None:

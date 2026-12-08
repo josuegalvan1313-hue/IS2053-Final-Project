@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "status": "provisional playtest data; integrated by PKG-002 runtime (5e6ffc4)",
+  "limits": {
+    "max_alive": 8,
+    "max_total": 10
+  },
+  "tiers": {
+    "normal": {
+      "hp_multiplier": 0.4,
+      "behavior": "simple paced existing personality"
+    },
+    "elite": {
+      "hp_multiplier": 1,
+      "behavior": "full existing personality",
+      "label": "Elite"
+    }
+  },
+  "encounters": {
+    "vault_gate": {
+      "members": [
+        {
+          "enemy": "sentinel",
+          "count": 3,
+          "tier": "normal"
+        }
+      ]
+    },
+    "vault_optional": {
+      "members": [
+        {
+          "enemy": "sentinel",
+          "count": 2,
+          "tier": "normal"
+        },
+        {
+          "enemy": "stone_duelist",
+          "count": 1,
+          "tier": "elite"
+        }
+      ]
+    },
+    "vault_hall": {
+      "members": [
+        {
+          "enemy": "stone_duelist",
+          "count": 3,
+          "tier": "normal"
+        },
+        {
+          "enemy": "sentinel",
+          "count": 1,
+          "tier": "normal"
+        }
+      ]
+    },
+    "refuge_optional": {
+      "members": [
+        {
+          "enemy": "sentinel",
+          "count": 3,
+          "tier": "normal"
+        },
+        {
+          "enemy": "refuge_keeper",
+          "count": 1,
+          "tier": "elite"
+        }
+      ]
+    },
+    "archive_pages": {
+      "members": [
+        {
+          "enemy": "scribe",
+          "count": 3,
+          "tier": "normal"
+        },
+        {
+          "enemy": "echo_duelist",
+          "count": 2,
+          "tier": "normal"
+        }
+      ]
+    },
+    "archive_optional": {
+      "members": [
+        {
+          "enemy": "scribe",
+          "count": 3,
+          "tier": "normal"
+        },
+        {
+          "enemy": "echo_duelist",
+          "count": 1,
+          "tier": "elite"
+        }
+      ]
+    },
+    "archive_echo": {
+      "members": [
+        {
+          "enemy": "echo_duelist",
+          "count": 3,
+          "tier": "normal"
+        },
+        {
+          "enemy": "scribe",
+          "count": 2,
+          "tier": "normal"
+        }
+      ]
+    },
+    "library_optional": {
+      "members": [
+        {
+          "enemy": "scribe",
+          "count": 4,
+          "tier": "normal"
+        },
+        {
+          "enemy": "library_keeper",
+          "count": 1,
+          "tier": "elite"
+        }
+      ]
+    },
+    "court_banner": {
+      "members": [
+        {
+          "enemy": "blade_rival",
+          "count": 4,
+          "tier": "normal"
+        },
+        {
+          "enemy": "court_warden",
+          "count": 2,
+          "tier": "normal"
+        }
+      ]
+    },
+    "court_optional": {
+      "members": [
+        {
+          "enemy": "blade_rival",
+          "count": 4,
+          "tier": "normal"
+        },
+        {
+          "enemy": "court_warden",
+          "count": 1,
+          "tier": "elite"
+        }
+      ]
+    },
+    "court_ring": {
+      "members": [
+        {
+          "enemy": "court_warden",
+          "count": 4,
+          "tier": "normal"
+        },
+        {
+          "enemy": "blade_rival",
+          "count": 3,
+          "tier": "normal"
+        }
+      ]
+    },
+    "champions_optional": {
+      "members": [
+        {
+          "enemy": "blade_rival",
+          "count": 4,
+          "tier": "normal"
+        },
+        {
+          "enemy": "lost_champion",
+          "count": 2,
+          "tier": "elite"
+        }
+      ]
+    }
+  }
+}
