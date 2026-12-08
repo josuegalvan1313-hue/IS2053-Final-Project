@@ -84,6 +84,40 @@ class Campaign:
         if self.saver is not None:
             self.saver(s)
 
+    # ---- healing -----------------------------------------------------
+    # These live here, not on GameState, because the live fighter owns the real
+    # HP: save() copies player.hp -> state.hp, so anything written only to
+    # state.hp is overwritten on the very next autosave. Healing must move the
+    # player, and let the state follow.
+    def use_tonic(self) -> tuple[bool, str]:
+        s = self.state
+        if s.carried_tonics <= 0:
+            return False, "You have no tonics."
+        if self.player.hp >= s.max_hp:
+            return False, "Already at full health."
+        amount = float(content.campaign()["shop"]["heal_amount"])
+        healed = min(amount, s.max_hp - self.player.hp)
+        self.player.hp += healed
+        s.hp = self.player.hp
+        s.carried_tonics -= 1
+        return True, f"Drank a tonic: +{healed:.0f} HP ({s.carried_tonics} left)."
+
+    def rest(self) -> tuple[bool, str]:
+        s = self.state
+        shop = content.campaign()["shop"]
+        if s.map_id in s.rested:
+            return False, "You already rested in this area."
+        if self.player.hp >= s.max_hp:
+            return False, "Already at full health."
+        if s.gold < shop["rest_price"]:
+            return False, "Not enough gold."
+        s.gold -= shop["rest_price"]
+        s.rested.append(s.map_id)
+        healed = min(float(shop["rest_amount"]), s.max_hp - self.player.hp)
+        self.player.hp += healed
+        s.hp = self.player.hp
+        return True, f"Rested: +{healed:.0f} HP."
+
     def refresh_loadout(self) -> None:
         p = self.player
         p.loadout = self.state.loadout()

@@ -171,6 +171,16 @@ def item_slot(item_id: str) -> str:
     return "spell" if item_id in SPELLS else "?"
 
 
+# Player-facing category tags. The internal slot names ("weapon", "rock") are
+# engine vocabulary and were being shown to the player verbatim.
+ITEM_TYPE_NAMES = {"weapon": "Armament", "rock": "Guard", "spell": "Spell"}
+
+
+def item_type(item_id: str) -> str:
+    """Category tag shown beside an item in menus."""
+    return ITEM_TYPE_NAMES.get(item_slot(item_id), "Item")
+
+
 @dataclass
 class CLoadout(Loadout):
     """Runtime loadout: the V3.1 Loadout plus campaign slot ids and runes."""

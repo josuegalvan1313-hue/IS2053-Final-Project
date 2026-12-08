@@ -59,6 +59,7 @@ class GameState:
     flags: list = field(default_factory=list)         # story flags
     rested: list = field(default_factory=list)        # map ids where rest was used
     tonics: dict = field(default_factory=dict)        # map id -> tonics bought there
+    carried_tonics: int = 0                           # unused tonics in the inventory
     guardians: int = 0                                # guardian clears (act unlocks)
     final_god: str = ""
     completed: bool = False
@@ -120,18 +121,28 @@ class GameState:
         return True, f"Bought {it['name']}."
 
     def buy_tonic(self) -> tuple[bool, str]:
+        """Buy a tonic into the inventory. It is drunk later, via use_tonic()."""
         shop = content.campaign()["shop"]
-        price, amount = shop["heal_price"], shop["heal_amount"]
-        if self.hp >= self.max_hp:
-            return False, "Already at full health."
+        price = shop["heal_price"]
         if self.tonics.get(self.map_id, 0) >= MAX_TONICS_PER_MAP:
             return False, "No more tonics here (limit per area)."
         if self.gold < price:
             return False, "Not enough gold."
         self.gold -= price
         self.tonics[self.map_id] = self.tonics.get(self.map_id, 0) + 1
-        self.hp = min(self.max_hp, self.hp + amount)
-        return True, f"Healed {amount}."
+        self.carried_tonics += 1
+        return True, f"Bought a Healing Tonic ({self.carried_tonics} carried)."
+
+    def use_tonic(self) -> tuple[bool, str]:
+        if self.carried_tonics <= 0:
+            return False, "You have no tonics."
+        if self.hp >= self.max_hp:
+            return False, "Already at full health."
+        amount = content.campaign()["shop"]["heal_amount"]
+        healed = min(float(amount), self.max_hp - self.hp)
+        self.hp += healed
+        self.carried_tonics -= 1
+        return True, f"Drank a tonic: +{healed:.0f} HP ({self.carried_tonics} left)."
 
     def rest(self) -> tuple[bool, str]:
         shop = content.campaign()["shop"]
