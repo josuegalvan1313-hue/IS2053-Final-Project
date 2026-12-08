@@ -599,19 +599,30 @@ class Arena:
         sp = a.spell
         f.spell_cd[a.spell_index] = sp.cooldown
         f.stats["casts"] += 1
-        if sp.kind == "bolt":
-            cx, cy = math.cos(a.angle), math.sin(a.angle)
-            self.bolts.append(Bolt(f, sp, f.x + cx * 12, f.y + cy * 12, cx * sp.speed,
-                                   cy * sp.speed, sp.life))
+        # Aim at the cursor as it is NOW, not as it was when the cast began, and
+        # keep the result on the line to the cursor: a spell that cannot reach
+        # travels as far as it can in that direction rather than being pulled
+        # off-axis by an independent per-axis clamp.
+        dx, dy = f.aim[0] - f.x, f.aim[1] - f.y
+        d = math.hypot(dx, dy)
+        if d < 1e-6:
+            ux, uy = math.cos(a.angle), math.sin(a.angle)
         else:
-            tx, ty = a.aim
-            dx, dy = tx - f.x, ty - f.y
-            d = math.hypot(dx, dy)
-            if d > sp.range:
-                tx, ty = f.x + dx / d * sp.range, f.y + dy / d * sp.range
+            ux, uy = dx / d, dy / d
+        if sp.kind == "bolt":
+            self.bolts.append(Bolt(f, sp, f.x + ux * 12, f.y + uy * 12, ux * sp.speed,
+                                   uy * sp.speed, sp.life))
+        else:
             ax, ay, aw, ah = C.ARENA
-            tx, ty = clamp(tx, ax + 10, ax + aw - 10), clamp(ty, ay + 10, ay + ah - 10)
-            self.glyphs.append(Glyph(f, sp, tx, ty, sp.delay))
+            reach = min(d, sp.range)
+            for lo, hi, origin, u in ((ax + 10, ax + aw - 10, f.x, ux),
+                                      (ay + 10, ay + ah - 10, f.y, uy)):
+                if u > 1e-9:
+                    reach = min(reach, (hi - origin) / u)
+                elif u < -1e-9:
+                    reach = min(reach, (lo - origin) / u)
+            reach = max(0.0, reach)
+            self.glyphs.append(Glyph(f, sp, f.x + ux * reach, f.y + uy * reach, sp.delay))
         self.emit("cast", fighter=f, spell=sp)
 
     # ------------------------------------------------------------ movement

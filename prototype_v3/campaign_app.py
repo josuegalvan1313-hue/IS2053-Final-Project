@@ -30,6 +30,10 @@ COUNT_N = 3           # countdown before training begins
 COUNT_S = 0.65        # seconds per count
 SEL_EASE = 20.0       # menu selector approach rate (per second)
 SEL_SNAP = 2.5        # jump rather than slide across a list wrap-around
+DLG_CPS = 42.0        # dialogue characters revealed per second
+DLG_PUNCT = 0.14      # extra pause after . ! ? : or ;
+MENU_IN_S = 0.20      # inventory / hut menu open animation
+MENU_RISE = 18.0      # layout units the panel rises while fading in
 ROUTE_ORDER = ("kharos", "veyra", "syth", "unblessed")
 ROUTE_SUMMARY = {
     "kharos": "Rock covenant. Guarding, parrying, a Boulder Wall stopping a bolt or a "
@@ -79,6 +83,9 @@ class CampaignApp:
         self._defer = None         # [fn, total, remaining]: fade out, then fn()
         self._lab_in = 0.0         # remaining fade-in once the lab has the display
         self._count = None         # [fn, step, remaining]: 3-2-1, then fn()
+        self._dlg_t = 0.0          # seconds the current dialogue line has been revealing
+        self._dlg_key = None       # identity of that line, so a new one restarts
+        self._menu_t = 0.0         # time since an overlay menu opened
         self._instant = os.environ.get("SDL_VIDEODRIVER") == "dummy"
         self.running = True
         self.mouse = (0, 0)
@@ -179,6 +186,8 @@ class CampaignApp:
         if self.scene != scene0:
             self._begin_fade()
         self._ease_sel(dt)
+        self._dlg_t += dt
+        self._menu_t += dt
         self.draw()
         self._draw_fade(dt)
         pg.display.flip()
@@ -206,6 +215,23 @@ class CampaignApp:
             return
         self._fade_surf.set_alpha(alpha)
         self.screen.blit(self._fade_surf, (0, 0))
+
+    def _dlg_shown(self, text: str) -> int:
+        """Characters of `text` revealed so far, pausing a beat on punctuation."""
+        budget = self._dlg_t * DLG_CPS
+        for i, ch in enumerate(text):
+            if budget < 1.0:
+                return i
+            budget -= 1.0
+            if ch in ".!?:;":
+                budget -= DLG_PUNCT * DLG_CPS
+        return len(text)
+
+    def _dlg_begin(self, key) -> None:
+        """Restart the reveal when the displayed line changes."""
+        if key != self._dlg_key:
+            self._dlg_key = key
+            self._dlg_t = 0.0
 
     def _ease_sel(self, dt: float) -> None:
         """Slide the menu highlight toward the selected row."""
@@ -509,6 +535,10 @@ class CampaignApp:
                 self.sel = 0
                 self.clear_input()
             elif adv:
+                speaker, text = entry[1][min(self.dlg_idx, len(entry[1]) - 1)]
+                if self._dlg_shown(text) < len(text):
+                    self._dlg_t = 1e6          # first press completes the line
+                    return
                 self.dlg_idx += 1
                 if self.dlg_idx >= len(entry[1]):
                     c.script.pop(0)
@@ -566,6 +596,7 @@ class CampaignApp:
     def open_menu(self, kind: str, hut: dict | None = None) -> None:
         self.overlay = "inventory" if kind == "inventory" else "menu"
         self.menu = dict(kind=kind, hut=hut, sel=0, act=0, confirm=None, msg="")
+        self._menu_t = 0.0
         self.clear_input()
 
     def menu_entries(self) -> list[dict]:
@@ -600,12 +631,14 @@ class CampaignApp:
                                 detail=gear.item_desc(iid), actions=acts))
             shop = content.campaign()["shop"]
             out.append(dict(label="Healing Tonic", right=f"{shop['heal_price']} g",
-                            detail=f"Restore {shop['heal_amount']} HP now. At most "
-                                   f"{game.MAX_TONICS_PER_MAP} per area.",
+                            detail=f"Restore {shop['heal_amount']} HP. Kept in your inventory "
+                                   f"until you drink it. At most "
+                                   f"{game.MAX_TONICS_PER_MAP} bought per area. "
+                                   f"Carrying {s.carried_tonics}.",
                             actions=[("Buy", tx(s.buy_tonic), True)]))
             out.append(dict(label="Rest by the lantern", right=f"{shop['rest_price']} g",
                             detail=f"Restore {shop['rest_amount']} HP. Once per area.",
-                            actions=[("Rest", tx(s.rest), True)]))
+                            actions=[("Rest", tx(c.rest), True)]))
         elif kind == "workshop":
             for iid in s.owned:
                 for r in s.rune_options(iid):
@@ -651,18 +684,28 @@ class CampaignApp:
                 acts = [("Equip", tx(lambda i=iid: s.equip_item(i)), False)] \
                     if safe and eq[slot] != iid else []
                 rune = s.runes.get(iid)
+                status = "Equipped" if eq[slot] == iid else "Unequipped"
                 out.append(dict(label=gear.item_name(iid),
-                                right="Equipped" if eq[slot] == iid else slot,
+                                right=f"{status} · {gear.item_type(iid)}",
                                 detail=gear.item_desc(iid) +
                                 (f"  Rune: {gear.RUNES[rune]['name']}." if rune else ""),
                                 actions=acts))
+            if s.carried_tonics > 0:
+                shop = content.campaign()["shop"]
+                out.append(dict(label="Healing Tonic",
+                                right=f"Carried {s.carried_tonics} · Consumable",
+                                detail=f"Restore up to {shop['heal_amount']} HP. "
+                                       f"Drinking one is allowed at any time.",
+                                actions=[("Use", tx(c.use_tonic), False)]))
             for sid in s.learned:
                 acts = [] if not safe else [
                     (f"Bind to {sl.upper()}", tx(lambda i=sid, sl=sl: s.equip_spell(sl, i)), False)
                     for sl in ("q", "e") if eq[sl] != sid]
                 sp = gear.SPELLS[sid]
-                out.append(dict(label=sp.name, right="Q" if eq["q"] == sid else
-                                "E" if eq["e"] == sid else "spell",
+                status = ("Bound Q" if eq["q"] == sid else
+                          "Bound E" if eq["e"] == sid else "Unbound")
+                out.append(dict(label=sp.name,
+                                right=f"{status} · {gear.item_type(sid)}",
                                 detail=f"{sp.desc}  Cooldown {sp.cooldown:.1f}s.", actions=acts))
         return out
 
@@ -829,7 +872,13 @@ class CampaignApp:
         d.shake = (sx - cx, sy - cy)
         self.renderer.draw_labels(self.ui, d, c.world)
         self.draw_world_labels()
-        d.shake = (0.0, 0.0)
+        # Keep the CAMERA in the shared transform between frames. Commands are
+        # built in update_play(), which runs before draw(), so the next frame's
+        # mouse -> world conversion uses whatever is left here. Zeroing it made
+        # the campaign aim as though the camera sat at the map origin, so aim
+        # drifted by the entire camera offset as soon as the map scrolled.
+        # Screen shake is dropped; only the camera belongs in the lasting value.
+        d.shake = (-float(cx), -float(cy))
         self.draw_hud()
         if self.overlay == "pause":
             self.draw_pause()
@@ -915,8 +964,15 @@ class CampaignApp:
         if hint and not c.busy and self.overlay is None:
             ui.panel(220, 330, 200, 14, accent=C.GOLD)
             ui.text(hint, 320, 337, 6, C.GOLD, align="center", valign="middle")
-        for i, (txt, _) in enumerate(c.toasts[-3:]):
-            ui.text(txt, 320, 60 + i * 10, 6.5, C.TEXT, align="center")
+        for i, (txt, left) in enumerate(c.toasts[-3:]):
+            # Larger, gold, and on a plate: at 6.5 in plain text these were lost
+            # against the tiled floor. The plate fades out with the toast.
+            y = 56 + i * 16
+            w = max(90.0, ui.width(txt, 9) + 22)
+            fade = max(0.0, min(1.0, left / 0.6))
+            ui.rect(320 - w / 2, y, w, 15, (10, 12, 18), alpha=int(170 * fade), radius=3)
+            ui.rect(320 - w / 2, y, w, 15, C.GOLD, alpha=int(90 * fade), border=1, radius=3)
+            ui.text(txt, 320, y + 7.5, 9, C.GOLD, align="center", valign="middle")
         step = c.tutorial_step
         if step is not None and not c.busy:
             n = len(content.story()["tutorial"]["steps"])
@@ -948,12 +1004,16 @@ class CampaignApp:
         if entry[0] == "say":
             idx = min(self.dlg_idx, len(entry[1]) - 1)
             speaker, text = entry[1][idx]
+            self._dlg_begin((id(entry), idx))
+            shown = self._dlg_shown(text)
             ui.dim(90)
             ui.panel(30, 246, 580, 100, accent=C.GOLD)
             if speaker:
                 ui.text(speaker, 42, 252, 8, C.GOLD)
-            ui.para(text, 42, 266 if speaker else 256, 556, 7.5, C.TEXT)
-            ui.text(f"{idx + 1}/{len(entry[1])}   [Enter / Space / Click] next   [Esc] skip",
+            ui.para(text[:shown], 42, 266 if speaker else 256, 556, 7.5, C.TEXT)
+            hint = ("[Enter / Space / Click] next" if shown >= len(text)
+                    else "[Enter / Space / Click] reveal")
+            ui.text(f"{idx + 1}/{len(entry[1])}   {hint}   [Esc] skip",
                     598, 336, 5, C.TEXT_DIM, align="right")
         elif entry[0] == "choice":
             opts = entry[2]
@@ -982,6 +1042,22 @@ class CampaignApp:
                     104 + 22 * len(items), 220, 5.5)
 
     def draw_menu(self) -> None:
+        """Fade and lift the whole overlay in as one piece when it opens."""
+        t = 1.0 if self._instant else min(1.0, self._menu_t / MENU_IN_S)
+        if t >= 1.0:
+            self._draw_menu_body()
+            return
+        ease = 1.0 - (1.0 - t) ** 3                 # ease out
+        pg = self.pg
+        layer = pg.Surface(self.screen.get_size(), pg.SRCALPHA)
+        prev = self.ui.s
+        self.ui.s = layer
+        self._draw_menu_body()
+        self.ui.s = prev
+        layer.set_alpha(int(255 * ease))
+        self.screen.blit(layer, (0, int((1.0 - ease) * MENU_RISE * self.disp.scale)))
+
+    def _draw_menu_body(self) -> None:
         pg = self.pg
         ui, m = self.ui, self.menu
         hut = m["hut"]
@@ -1027,7 +1103,9 @@ class CampaignApp:
                 320, 334, 5.5, C.TEXT_DIM, align="center")
         ui.button(560, 300, 54, 16, "Back [Esc]", action="close", size=5.5)
         if m["msg"]:
-            ui.text(m["msg"], 475, 304, 5.5, C.TEXT, align="center")
+            # Wrapped and kept left of the Back button at x=560; a long line
+            # centred on 475 used to run straight underneath it.
+            ui.para(m["msg"], 340, 302, 208, 5.5, C.TEXT)
         if m["confirm"]:
             ui.dim(120)
             ui.panel(170, 140, 300, 70, accent=C.GOLD)

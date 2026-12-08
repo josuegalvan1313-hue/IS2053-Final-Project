@@ -329,7 +329,12 @@ class WorldRenderer:
             else:
                 wa = a.angle + half
                 dim = True
-        hx, hy = x + math.cos(wa) * 6, y - 9 + math.sin(wa) * 6
+        # Hold the hilt clear of the body. At an offset of 6 the blade was drawn
+        # straight through the cloak and feet when aiming down (hilt y-3, tip y+9),
+        # so a downward aim was invisible while an upward one cleared the head --
+        # which read as the sword being locked upward.
+        reach = 11
+        hx, hy = x + math.cos(wa) * reach, y - 9 + math.sin(wa) * reach
         tx, ty = hx + math.cos(wa) * length, hy + math.sin(wa) * length
         bcol = shade(C.SCISSORS_COL, 0.55) if dim else C.SCISSORS_COL
         pygame.draw.line(surf, bcol, (hx, hy), (tx, ty), width)
