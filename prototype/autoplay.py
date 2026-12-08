@@ -1,8 +1,13 @@
-"""A simple scripted pilot that drives a Run through the public InputState API.
+"""Scripted pilot for headless expeditions and the `--autoplay` demo.
 
-Used by headless smoke tests and the optional `--autoplay` demo. It uses only
-normal game mechanics (no stat edits) and is deliberately simple. It is NOT
-evidence of human playtesting.
+It uses only normal game mechanics through the public InputState / Run APIs
+(no stat edits). It is deliberately simple and is NOT evidence that combat is
+enjoyable or that a human can win: it reacts to telegraphs instantly.
+
+  bot_input(run) -> InputState   one decision per simulation step
+  bot_overlay(run) -> None       resolves reward / relic / rank_up / shop / forge
+  simulate(covenant, seed, limit, shop=True) -> Run   full headless expedition
+  python -m prototype.autoplay --seeds 5            batch report
 """
 from __future__ import annotations
 
@@ -10,20 +15,18 @@ import math
 from collections import deque
 
 from . import config as C
-from .rules import Element, Form, multiplier
-from .world import InputState, Run, circle_rect_overlap, norm
+from . import economy as E
+from .rules import COVENANTS, Covenant, Form, default_loadout, resolve_hit
+from .world import InputState, circle_rect_overlap, norm
 
 CELL = 8
 
 
-def _slot_value(slot, affinity) -> float:
-    return sum(multiplier(el, affinity) for el in slot.ability.elements)
-
-
-def _clear_line(run: Run, x0, y0, x1, y1, r=9.0) -> bool:
+# ------------------------------------------------------------------ pathing
+def _clear_line(world, x0, y0, x1, y1, r=9.0) -> bool:
     d = math.hypot(x1 - x0, y1 - y0)
     steps = max(1, int(d / 4))
-    solids = run.solids
+    solids = world.solids
     for k in range(steps + 1):
         t = k / steps
         x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
@@ -32,31 +35,9 @@ def _clear_line(run: Run, x0, y0, x1, y1, r=9.0) -> bool:
     return True
 
 
-def _steer(run: Run, tx: float, ty: float) -> tuple[float, float]:
-    """Direction toward (tx, ty), routing around pillars with a cached grid BFS."""
-    p = run.player
-    if _clear_line(run, p.x, p.y, tx, ty):
-        return norm(tx - p.x, ty - p.y)
-    cache = getattr(run, "_bot_path", None)
-    goal = (int(tx // CELL), int(ty // CELL))
-    if cache is None or cache[0] != goal or run.time - cache[1] > 0.3:
-        cache = (goal, run.time, _bfs(run, (int(p.x // CELL), int(p.y // CELL)), goal))
-        run._bot_path = cache
-    path = cache[2]
-    if not path:
-        return norm(tx - p.x, ty - p.y)
-    # aim at the furthest visible waypoint
-    for cx, cy in reversed(path[:12]):
-        wx, wy = cx * CELL + CELL / 2, cy * CELL + CELL / 2
-        if _clear_line(run, p.x, p.y, wx, wy, 7.5):
-            return norm(wx - p.x, wy - p.y)
-    cx, cy = path[0]
-    return norm(cx * CELL + CELL / 2 - p.x, cy * CELL + CELL / 2 - p.y)
-
-
-def _bfs(run: Run, start, goal):
+def _bfs(world, start, goal):
     w, h = C.LOGICAL_W // CELL, C.LOGICAL_H // CELL
-    solids = run.solids
+    solids = world.solids
 
     def free(c):
         x, y = c[0] * CELL + CELL / 2, c[1] * CELL + CELL / 2
@@ -82,79 +63,180 @@ def _bfs(run: Run, start, goal):
     return path[::-1]
 
 
-def bot_input(run: Run) -> InputState:
-    p = run.player
-    if run.phase == "explore":
-        d = run.room.door
+def _steer(run, tx, ty, force_path: bool = False):
+    world = run.world
+    p = world.player
+    if not force_path and _clear_line(world, p.x, p.y, tx, ty):
+        return norm(tx - p.x, ty - p.y)
+    goal = (int(tx // CELL), int(ty // CELL))
+    cache = getattr(run, "_bot_path", None)
+    if cache is None or cache[0] != goal or cache[3] is not world or world.time - cache[1] > 0.3:
+        cache = (goal, world.time, _bfs(world, (int(p.x // CELL), int(p.y // CELL)), goal), world)
+        run._bot_path = cache
+    path = cache[2]
+    if not path:
+        return norm(tx - p.x, ty - p.y)
+    for cx, cy in reversed(path[:12]):
+        wx, wy = cx * CELL + CELL / 2, cy * CELL + CELL / 2
+        if _clear_line(world, p.x, p.y, wx, wy, 7.5):
+            return norm(wx - p.x, wy - p.y)
+    cx, cy = path[0]
+    return norm(cx * CELL + CELL / 2 - p.x, cy * CELL + CELL / 2 - p.y)
+
+
+# ------------------------------------------------------------------ combat
+def _value(slot, enemy) -> float:
+    st = slot.item.stage(0, slot.enhanced)
+    return resolve_hit(st["power"], slot.item.elements, enemy.affinity,
+                       opening=enemy.opening > 0).total
+
+
+def _threat(world):
+    """Direction away from the most urgent telegraphed danger, or None."""
+    p = world.player
+    for e in world.enemies:
+        if not e.active:
+            continue
+        for t in e.tele:
+            prog = t.get("progress", 0)
+            if prog < 0.55:
+                continue
+            x, y, r = t.get("x", e.x), t.get("y", e.y), t.get("r", 40)
+            reach = max(r, t.get("length", 0)) + 22
+            if math.hypot(p.x - x, p.y - y) < reach:
+                return norm(p.x - x, p.y - y) if (p.x, p.y) != (x, y) else (1.0, 0.0)
+    for g in world.glyphs:
+        if g.hostile and not g.fired and g.delay < 0.35 and \
+                math.hypot(p.x - g.x, p.y - g.y) < g.radius + 10:
+            return norm(p.x - g.x, p.y - g.y) if (p.x, p.y) != (g.x, g.y) else (1.0, 0.0)
+    for b in world.bolts:
+        if b.hostile and math.hypot(b.x - p.x, b.y - p.y) < 36:
+            vx, vy = norm(b.vx, b.vy)
+            return (-vy, vx)
+    for f in world.fields:
+        if f.hostile and f.kind == "zone" and math.hypot(p.x - f.x0, p.y - f.y0) < f.radius + 8:
+            return norm(p.x - f.x0, p.y - f.y0)
+    return None
+
+
+def bot_input(run) -> InputState:
+    world = run.world
+    p = world.player
+    slots = world.build.slots
+    if run.phase in ("explore", "hub"):
+        target = None
+        for pk in world.pickups:
+            target = pk
+            break
+        if target is not None:
+            near = math.hypot(target.x - p.x, target.y - p.y) < 20
+            return InputState(move=_steer(run, target.x, target.y), aim=(target.x, target.y),
+                              interact=near and not target.auto)
+        d = world.layout.door
         return InputState(move=_steer(run, d.x + 10, d.y + d.h / 2), aim=(d.x, d.y))
-    active = [e for e in run.enemies if e.active]
+    active = [e for e in world.enemies if e.active]
     if not active:
-        cx, cy = 320, 190
-        return InputState(move=_steer(run, cx, cy) if math.hypot(cx - p.x, cy - p.y) > 20
+        return InputState(move=_steer(run, 320, 190) if math.hypot(320 - p.x, 190 - p.y) > 20
                           else (0.0, 0.0))
-    slots = run.build.slots
 
     def score(e):
-        best = max((_slot_value(s, e.affinity) for s in slots if s.ability.offensive), default=0)
-        return math.hypot(e.x - p.x, e.y - p.y) / (0.25 + best)
+        best = max((_value(s, e) for s in slots if s.item.offensive), default=0)
+        return math.hypot(e.x - p.x, e.y - p.y) / (1 + best)
     target = min(active, key=score)
     dx, dy = target.x - p.x, target.y - p.y
     dist = math.hypot(dx, dy)
     ux, uy = norm(dx, dy)
-    useful = [s for s in slots if s.ability.offensive and _slot_value(s, target.affinity) > 0]
-    ranged_ok = any(s.ability.form is Form.RANGED for s in useful)
-    want = 95 if ranged_ok else 22 + target.hurt
-    if not _clear_line(run, p.x, p.y, target.x, target.y, 4):
-        move = _steer(run, target.x, target.y)
-    elif dist > want + 10:
+    useful = sorted((s for s in slots if s.item.offensive and _value(s, target) > 0),
+                    key=lambda s: -_value(s, target))
+    ready = [s for s in useful if s.ready] or useful
+    best = ready[0] if ready else None
+    want = 110 if (best is None or best.item.form is Form.RANGED) else 20 + target.hurt
+    guarded = target.guard > 0 and target.opening <= 0
+    front = math.cos(target.facing) * (p.x - target.x) + math.sin(target.facing) * (p.y - target.y)
+    if not world.los(p.x, p.y, target.x, target.y):
+        move = _steer(run, target.x, target.y, force_path=True)
+    elif guarded and front > 0:
+        # flank a guarding foe: head for a point behind it
+        bx = target.x - math.cos(target.facing) * (want * 0.6 + 20)
+        by = target.y - math.sin(target.facing) * (want * 0.6 + 20)
+        move = _steer(run, bx, by)
+    elif dist > want + 12:
         move = (ux, uy)
-    elif dist < want - 10:
+    elif dist < want - 12:
         move = (-ux, -uy)
     else:
-        move = (-uy, ux)       # circle-strafe
+        move = (-uy, ux)
+    press = [False, False, False]
     dash = False
-    threatened = False
-    for e in active:
-        if e.state == "windup" and e.timer < 0.3:
-            ex, ey = p.x - e.x, p.y - e.y
-            danger = (e.stats.get("slam_radius", 0) + 25) if (e.affinity is Element.ROCK
-                                                               or e.guardian) else 140
-            if math.hypot(ex, ey) < danger:
-                move = norm(ex - ey * 0.6, ey + ex * 0.6)
-                dash = threatened = True
-    for pr in run.projectiles:
-        if pr.hostile and math.hypot(pr.x - p.x, pr.y - p.y) < 34:
-            vx, vy = norm(pr.vx, pr.vy)
-            move = (-vy, vx)
-            dash = threatened = True
-            break
-    shield_ready = any(s.ability.form is Form.DEFENSE and s.ready for s in slots)
-    if threatened and (shield_ready or run.player.shield):
-        dash = False           # prefer blocking (exercises Kharos favor) over dodging
-        if run.player.shield:
-            move = (0.0, 0.0)  # hold ground behind the shield
-    fire = []
-    for s in slots:
-        if s.ability.form is Form.DEFENSE:
-            fire.append(threatened)
-        elif s.ability.form is Form.MELEE:
-            fire.append(_slot_value(s, target.affinity) > 0 and dist < 40 + target.hurt)
-        else:
-            fire.append(_slot_value(s, target.affinity) > 0)
-    # An enhanced slot with fusion donors is worth casting even if its own element is weak.
-    if slots[C.ENHANCED_SLOT].fusion_donors and slots[C.ENHANCED_SLOT].ability.offensive:
-        fire[C.ENHANCED_SLOT] = fire[C.ENHANCED_SLOT] or dist < 120
-    return InputState(move=move, aim=(target.x, target.y), fire=tuple(fire), dash=dash)
+    danger = _threat(world)
+    if danger is not None:
+        ward = next((s for s in slots if s.item.form is Form.DEFENSE and s.ready), None)
+        if ward is not None and not p.wards:
+            press[ward.index] = True
+        elif not p.wards:
+            dash = True
+        move = danger
+    elif best is not None:
+        s = best
+        reach_ok = s.item.form is Form.RANGED or dist < 34 + target.hurt
+        if reach_ok and world.los(p.x, p.y, target.x, target.y) and not (guarded and front > 0):
+            press[s.index] = True
+    return InputState(move=move, aim=(target.x, target.y), press=tuple(press), dash=dash)
 
 
-def simulate(allegiance, seed: int, limit: float = 600.0) -> Run:
-    """Play one headless run with the scripted pilot (picks the first reward card)."""
-    from .rules import DEFAULT_LOADOUTS
-    run = Run(allegiance, DEFAULT_LOADOUTS[allegiance], seed=seed)
+# ------------------------------------------------------------------ overlays
+def bot_overlay(run, shop: bool = True) -> None:
+    ph = run.phase
+    if ph == "reward":
+        kinds = [r.kind for r in run.rewards]
+        pick = next((i for i, k in enumerate(kinds) if k == "fuse"), None)
+        if pick is None:
+            pick = next((i for i, k in enumerate(kinds) if k == "temper"), 0)
+        if not run.choose_reward(pick):
+            run.skip_reward()
+    elif ph == "rank_up":
+        run.confirm_rank()
+    elif ph == "relic":
+        _, item = run.relic.payload
+        for slot in (0, 1, 2):
+            if E.relic_problem(run.build, item, run.relic.payload[0], slot) is None:
+                run.claim_relic(slot)
+                return
+        if not run.claim_relic(None)[0]:
+            run.leave_relic()
+    elif ph == "shop":
+        if shop:
+            for i, off in enumerate(run.offers):
+                if off.sold or off.price > run.build.gold:
+                    continue
+                for slot in (0, 1):
+                    if not E.placement_problems(run.build, off.item, slot):
+                        run.buy(i, slot)
+                        break
+                break
+        run.close_overlay()
+    elif ph == "forge":
+        run.close_overlay()
+
+
+def simulate(covenant: Covenant, seed: int, limit: float = 900.0, shop: bool = True):
+    from .expedition import Run
+    run = Run(covenant, default_loadout(covenant), seed=seed)
+    visited = set()
     t = 0.0
     while t < limit and run.phase not in ("victory", "defeat"):
-        if run.phase in ("reward", "forbidden"):
-            run.choose_reward(0) or run.skip_reward()
+        if run.phase in ("reward", "relic", "rank_up", "shop", "forge"):
+            bot_overlay(run, shop)
+            continue
+        if run.phase == "hub" and shop and "merchant" not in visited:
+            m = next(s for s in run.world.stations if s.kind == "merchant")
+            p = run.player
+            if math.hypot(m.x - p.x, m.y - p.y) < 20:
+                visited.add("merchant")
+                run.update(C.SIM_DT, InputState(interact=True))
+            else:
+                run.update(C.SIM_DT, InputState(move=_steer(run, m.x, m.y)))
+            t += C.SIM_DT
             continue
         run.update(C.SIM_DT, bot_input(run))
         t += C.SIM_DT
@@ -162,20 +244,19 @@ def simulate(allegiance, seed: int, limit: float = 600.0) -> Run:
 
 
 def main(argv=None) -> int:
-    """`python -m prototype.autoplay --seeds 10`: batch report, no window."""
     import argparse
-    from .rules import ALLEGIANCES
     ap = argparse.ArgumentParser(prog="python -m prototype.autoplay")
     ap.add_argument("--seeds", type=int, default=5)
     args = ap.parse_args(argv)
-    for alleg in ALLEGIANCES:
-        runs = [simulate(alleg, s) for s in range(1, args.seeds + 1)]
+    for cov in COVENANTS:
+        runs = [simulate(cov, s) for s in range(1, args.seeds + 1)]
         wins = sum(r.phase == "victory" for r in runs)
-        evo = sum(r.build.evolved or r.build.forbidden_taken for r in runs)
+        rooms = [r.room_index + 1 for r in runs]
         times = [round(r.time) for r in runs]
         taken = [round(r.stats["damage_taken"]) for r in runs]
-        print(f"{alleg.value:9s} victories {wins}/{len(runs)}  evolved/forbidden {evo}/{len(runs)}"
-              f"  sim seconds {times}  damage taken {taken}")
+        extra = [r.build.rank if r.build.blessed else len(r.build.relics_claimed) for r in runs]
+        print(f"{cov.value:9s} victories {wins}/{len(runs)}  rooms {rooms}  sim s {times}  "
+              f"dmg taken {taken}  {'rank' if cov is not Covenant.UNBLESSED else 'relics'} {extra}")
     return 0
 
 

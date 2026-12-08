@@ -1,21 +1,25 @@
-"""Tunable constants, palette and prototype text.
+"""Tunable constants, palette and prototype text (Prototype 0.2).
 
-Every number here is EXPERIMENTAL (see prototype/COMBAT.md). Change values here
-rather than in game logic so balancing stays in one place.
+Every number here is EXPERIMENTAL (COMBAT_V02.md / PATHS_V02.md). Change values
+here rather than in game logic so balancing stays in one place.
 """
+
+VERSION = "0.2"
 
 # --------------------------------------------------------------------------
 # Display / timing
 # --------------------------------------------------------------------------
-LOGICAL_W = 640
+LOGICAL_W = 640               # low-resolution WORLD canvas
 LOGICAL_H = 360
+WINDOW_W = 1280               # default window; UI text is rendered natively
+WINDOW_H = 720
 TARGET_FPS = 60
 SIM_DT = 1.0 / 120.0          # fixed simulation step (seconds)
-MAX_FRAME_DT = 0.25           # clamp long frames so the sim never spirals
+MAX_FRAME_DT = 0.25
 
 TILE = 32
-WALL = 16                     # left/right/bottom wall thickness
-HUD_H = 32                    # top wall doubles as the HUD strip
+WALL = 16
+HUD_H = 32                    # top wall strip (HUD is drawn over it at native res)
 ARENA = (WALL, HUD_H, LOGICAL_W - 2 * WALL, LOGICAL_H - HUD_H - WALL)  # x, y, w, h
 
 # --------------------------------------------------------------------------
@@ -37,89 +41,82 @@ UNBLESSED_COL = (0xB0, 0x7C, 0xE0)
 HOSTILE = (0xFF, 0x5D, 0x5D)
 FRIENDLY = (0xF4, 0xF7, 0xFF)
 HP_COL = (0xE0, 0x5A, 0x5A)
+REJECT_COL = (0x8A, 0x8F, 0x9C)    # grey "dead" feedback for rejected hits
+OPENING_COL = (0xFF, 0xD8, 0x4A)   # bright gold for openings / breakthroughs
+GUARD_COL = (0xC8, 0xD2, 0xE6)     # pale steel for blocked-by-guard feedback
 SHADOW = (0, 0, 0, 90)
 
 # --------------------------------------------------------------------------
 # Player
 # --------------------------------------------------------------------------
 PLAYER_HP = 100
-PLAYER_SPEED = 200.0          # px/s
-PLAYER_COLLIDER_R = 7.0       # floor collider (movement)
-PLAYER_HURT_R = 6.0           # hurtbox (damage), deliberately a bit smaller
-DASH_SPEED = 560.0
+PLAYER_SPEED = 175.0          # px/s (slightly slower than 0.1, still responsive)
+PLAYER_COLLIDER_R = 7.0
+PLAYER_HURT_R = 6.0
+DASH_SPEED = 520.0
 DASH_TIME = 0.16
 DASH_IFRAMES = 0.20
-DASH_COOLDOWN = 0.8
-HIT_IFRAMES = 0.35            # brief grace after taking body damage
+DASH_COOLDOWN = 0.75
+HIT_IFRAMES = 0.45            # grace after taking body damage
+HITSTUN = 0.18                # body damage interrupts attacks for this long
 
 # --------------------------------------------------------------------------
-# Ability forms (base, before slot / blessing modifiers)
+# Actions, chains and buffering
 # --------------------------------------------------------------------------
-MELEE = dict(power=20.0, cooldown=0.55, reach=34.0, half_angle_deg=60.0, active=0.10)
-RANGED = dict(power=16.0, cooldown=0.65, speed=280.0, radius=4.0, life=1.4)
-DEFENSE = dict(power=35.0, cooldown=3.0, life=1.5, radius=18.0)  # power == durability
+INPUT_BUFFER = 0.25           # a pressed slot is remembered this long
+DASH_BUFFER = 0.15
+CHAIN_MAX = 4                 # actions in one chain; then the window closes
+CHAIN_CONTACT_WINDUP = 0.5    # windup multiplier for a chained action after contact
+CANCEL_POINT = 0.35           # fraction of recovery that must pass before a chain cancel
+STAGE_EXTRA_COOLDOWN = 0.25   # each follow-up stage adds this to its slot cooldown
+FINISHER_POWER = 1.15         # enhanced slot used as chain step >= 2 after contact
+FINISHER_IMPACT = 1.5
+MARK_TIME = 1.2               # chain contact marks the target with its element
+RESONANCE_RATIO = 0.4         # cross-element chain hit detonates the mark at 40%
+MOVE_MULT = {"windup": 0.45, "active": 0.25, "recovery": 0.7}
 
-ENHANCED_SLOT = 2             # third slot (0-based index)
+# Enhanced slot / fusion
+ENHANCED_SLOT = 2
 ENHANCED_POWER = 1.3
 ENHANCED_COOLDOWN = 2.0
-ENHANCED_REACH = 1.15         # enhanced melee reaches a little further
-FUSION_STRENGTH = 0.5         # secondary effect = 50% of donor base effect
-FUSION_SECONDARY_OFFSET_DEG = 12.0
-FUSION_GUARD_LIFE = 1.0       # offensive + defense donor: short guard shield
+FUSION_STRENGTH = 0.5
+FUSION_GUARD_LIFE = 0.6       # offense + defense donor: guard layer during the strike
 
 # --------------------------------------------------------------------------
-# Enemies
+# Elemental rejection and openings
 # --------------------------------------------------------------------------
-ENEMY_SPAWN_TIME = 0.9        # telegraphed materialisation, harmless and inactive
-SPAWN_MIN_DIST = 150.0        # never spawn closer than this to the player
-ENEMY_STATS = {
-    # affinity name: stats
-    "Rock": dict(name="Bulwark", hp=70.0, speed=58.0, collider=10.0, hurt=12.0,
-                 attack_range=48.0, windup=0.70, recover=1.0, damage=14.0, slam_radius=42.0),
-    "Paper": dict(name="Scribe", hp=45.0, speed=72.0, collider=8.0, hurt=10.0,
-                  attack_range=190.0, windup=0.60, recover=1.3, damage=10.0,
-                  orb_speed=150.0, orb_radius=5.0, keep_away=110.0),
-    "Scissors": dict(name="Shear", hp=40.0, speed=96.0, collider=8.0, hurt=10.0,
-                     attack_range=110.0, windup=0.50, recover=0.9, damage=12.0,
-                     lunge_speed=380.0, lunge_time=0.25),
-}
-GUARDIAN = dict(name="Crown Warden", hp=700.0, speed=46.0, collider=16.0, hurt=19.0,
-                shift_every=9.0, shift_warning=1.6, burst_orbs=10, burst_damage=11.0,
-                burst_windup=0.9, slam_damage=16.0, slam_radius=72.0, slam_windup=1.0,
-                orb_speed=135.0, recover=1.1)
+REJECT_PENALTY_RATIO = 0.35   # of the slot's base cooldown
+REJECT_PENALTY_MIN = 0.25
+REJECT_PENALTY_MAX = 1.2
+OPENING_RATIO = 0.5           # immune components deal 50% raw during an opening
 
 # --------------------------------------------------------------------------
-# Run structure
+# Enemies (shared defaults; behaviours live in enemies.py)
 # --------------------------------------------------------------------------
-COMBAT_ROOMS = 3              # randomised rooms before the guardian
-ROOM_ENEMIES = (5, 7, 9)      # per combat room (split in two waves)
-PILLARS = (2, 4)              # random pillar count range
-ROOM_CLEAR_HEAL = 10          # small heal when a combat room is cleared
+ENEMY_SPAWN_TIME = 1.0
+SPAWN_MIN_DIST = 150.0
+STAGGER_TIME = 0.7
+POISE_REGEN = 12.0            # poise per second when not hit recently
 
 # --------------------------------------------------------------------------
-# Progression: Divine Favor / Dungeon Essence
+# Economy (fictional in-run gold, reset each run)
 # --------------------------------------------------------------------------
-FAVOR_THRESHOLD = 100.0
-FAVOR = {
-    "block": 15.0,            # Kharos: meaningful block (max per shield below)
-    "crit": 3.0,              # Veyra: elemental critical
-    "fusion_hit": 4.0,        # Veyra: fusion secondary that dealt damage
-    "melee_hit": 2.5,         # Syth: melee hit that dealt damage
-    "dodge": 10.0,            # Syth: dash i-frames avoided a hit (once per dash)
-    "room_clear": 15.0,       # all patrons: small reward for clearing a room
-}
-FAVOR_BLOCKS_PER_SHIELD = 2   # no farming repeated block procs
-ESSENCE_THRESHOLD = 60.0
-ESSENCE_ROOM_CLEAR = 30.0
-ESSENCE_KILL = 3.0
+GOLD_PER_FOE = 10
+GOLD_PER_ELITE = 20
+GOLD_ROOM_CLEAR = 10
+GOLD_FLOOR_CLEAR = 25
+GOLD_BOSS = 40
+SHOP_OFFERS = 4
+INVENTORY_SIZE = 2
+ROOM_CLEAR_HEAL = 8
+DOOR_GRACE = 0.6              # door must be open this long before it can be used
+DOOR_DEPTH = 4.0              # px the player must step into the doorway
+SANCTUARY_HEAL = 0.5           # fraction of max HP restored on reaching the sanctuary
 
-# Reward magnitudes
-REWARD_POWER = 0.20           # +20% power
-REWARD_HASTE = 0.85           # cooldown x0.85
-REWARD_VITALITY = 20          # +max HP and heal
-REWARD_RECOVER = 35           # heal (always-valid fallback)
-SIPHON_HEAL = 3               # forbidden: heal per kill
-ABYSSAL_DAMAGE = 0.15         # forbidden: +15% all damage
+# Rewards (one card after each ordinary room)
+REWARD_TEMPER = 0.15          # +15% item power (equipment, not divine)
+REWARD_MEND = 30
+REWARD_PURSE = 20
 
 # --------------------------------------------------------------------------
 # Text (STORY.md, original)
@@ -134,3 +131,4 @@ GUARDIAN_TEXT = "The crown is not freely given."
 BLESSED_VICTORY = "You claim the crown as champion of your chosen patron."
 UNBLESSED_VICTORY = "You claim the crown without a pact. Beyond the altar, a sealed path opens."
 DEFEAT = "The trial ends. Another expedition awaits."
+SANCTUARY_TEXT = "A quiet hall between floors. A merchant and a forge keep their fires lit."

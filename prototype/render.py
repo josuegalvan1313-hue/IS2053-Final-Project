@@ -1,152 +1,151 @@
-"""Procedural placeholder rendering (ART.md). Reads simulation state, never changes rules.
+"""World rendering (Prototype 0.2): procedural placeholder art on a 640x360
+surface, scaled by `ui.Display`. Reads simulation state; never changes rules.
 
-Everything is drawn with pygame primitives and the default font on a 640x360
-logical surface; the display layer scales it up with nearest-neighbour.
+Text attached to the world (popups, enemy status, pickup labels) is drawn
+afterwards at NATIVE resolution by `draw_world_labels`, so it stays sharp.
 """
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
 from . import config as C
-from .rules import BLESSING_INFO, Element, Form
-from .world import Run
+from .rules import Form
+from .ui import Display, UI, draw_glyph, ecol, shade
 
-ELEMENT_COLORS = {Element.ROCK: C.ROCK_COL, Element.PAPER: C.PAPER_COL,
-                  Element.SCISSORS: C.SCISSORS_COL}
-FORM_LETTER = {Form.MELEE: "M", Form.RANGED: "R", Form.DEFENSE: "D"}
-SLOT_KEYS = ("LMB", "RMB", "Q")
+STATUS_COLORS = {"OPEN": C.OPENING_COL, "GUARD": C.GUARD_COL, "STAGGER": C.OPENING_COL,
+                 "WINDUP": C.HOSTILE, "CASTING": C.HOSTILE, "RECOVER": C.TEXT_DIM}
 
 
-def ecol(e: Element | None):
-    return ELEMENT_COLORS.get(e, C.UNBLESSED_COL)
+def _half(t: dict) -> float:
+    h = t.get("half", t.get("half_angle", 45))
+    return math.radians(h) if h > 3.2 else h
 
 
-def shade(col, f: float):
-    return tuple(max(0, min(255, int(c * f))) for c in col[:3])
-
-
-def wrap(font: pygame.font.Font, text: str, width: int) -> list[str]:
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        trial = (cur + " " + w).strip()
-        if font.size(trial)[0] <= width or not cur:
-            cur = trial
-        else:
-            lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-class Renderer:
-    def __init__(self, surface: pygame.Surface):
-        self.s = surface
-        self.font_xs = pygame.font.Font(None, 13)
-        self.font_s = pygame.font.Font(None, 16)
-        self.font_m = pygame.font.Font(None, 20)
-        self.font_l = pygame.font.Font(None, 30)
-        self.font_xl = pygame.font.Font(None, 46)
+class WorldRenderer:
+    def __init__(self):
+        self.surf = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H))
+        self.particles: list[dict] = []
         self.debug = False
         self.shake_enabled = True
-        self.overlay = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H), pygame.SRCALPHA)
-        self._glyph_cache: dict = {}
+        self.vignette = 0.0
+        self.t = 0.0
+        self.rng = random.Random(7)
 
-    # ================================================================ basics
-    def text(self, txt, pos, font=None, color=C.TEXT, center=False, right=False,
-             shadow=True, surf=None):
-        font = font or self.font_s
-        surf = surf or self.s
-        img = font.render(str(txt), True, color)
-        x, y = pos
-        if center:
-            x -= img.get_width() // 2
-            y -= img.get_height() // 2
-        elif right:
-            x -= img.get_width()
-        if shadow:
-            surf.blit(font.render(str(txt), True, (10, 12, 18)), (x + 1, y + 1))
-        surf.blit(img, (x, y))
-        return img.get_width()
+    # ------------------------------------------------------------ feedback
+    def feed(self, events, run) -> list[str]:
+        """Turn simulation events into particles; returns sound names to play."""
+        sounds = []
+        p = run.world.player
+        for ev in events:
+            k = getattr(ev, "kind", None)
+            g = ev.get if hasattr(ev, "get") else (lambda key, d=None: d)
+            x, y = g("x", p.x), g("y", p.y)
+            if k == "rejected":
+                self._burst(x, y - 14, C.REJECT_COL, 10, "shard", speed=70)
+                self._ring(x, y - 12, C.REJECT_COL, 14, 0.35)
+                c = g("counter")
+                self.particles.append(dict(kind="glyph", x=x + 14, y=y - 30, vx=0, vy=-14,
+                                           life=1.4, max=1.4, element=c, size=4))
+                sounds.append("reject")
+            elif k == "hit":
+                res = g("result")
+                if res is not None and res.breakthrough:
+                    self._ring(x, y - 12, C.OPENING_COL, 18, 0.4, kind="crack")
+                    self._burst(x, y - 12, C.OPENING_COL, 10, "spark", speed=110)
+                    sounds.append("opening")
+                elif res is not None and res.critical:
+                    self._burst(x, y - 12, C.GOLD, 12, "spark", speed=120)
+                    self._ring(x, y - 12, C.GOLD, 14, 0.3)
+                    sounds.append("crit")
+                else:
+                    self._burst(x, y - 12, C.TEXT, 4, "spark", speed=70)
+                    sounds.append("hit")
+            elif k == "guarded":
+                self._burst(x, y - 12, C.GUARD_COL, 9, "spark", speed=90)
+                self._ring(x, y - 12, C.GUARD_COL, 10, 0.25)
+                sounds.append("guard")
+            elif k == "block":
+                parried = g("parried", False)
+                col = C.OPENING_COL if parried else C.GUARD_COL
+                self._ring(p.x, p.y - 9, col, 30 if parried else 22, 0.35 if parried else 0.22)
+                if parried:
+                    self._burst(p.x, p.y - 9, col, 14, "spark", speed=140)
+                sounds.append("parry" if parried else "block")
+            elif k == "resonance":
+                self._burst(x, y - 14, C.PAPER_COL, 14, "spark", speed=110)
+                self._ring(x, y - 14, C.PAPER_COL, 20, 0.35)
+            elif k == "stagger":
+                tgt = g("target")
+                if tgt is not None:
+                    self._burst(tgt.x, tgt.y - 20, C.OPENING_COL, 6, "star", speed=50)
+            elif k == "hurt":
+                self.vignette = 0.6
+                sounds.append("hurt")
+            elif k == "kill":
+                self._ring(x, y - 8, C.TEXT_DIM, 16, 0.4, kind="puff")
+                self._burst(x, y - 8, C.TEXT_DIM, 8, "shard", speed=60)
+            elif k == "penalty":
+                sounds.append("penalty")
+            elif k == "rank_up":
+                sounds.append("rank_up")
+            elif k == "dodge":
+                self._ring(p.x, p.y - 9, C.SCISSORS_COL, 16, 0.25)
+        return sounds
 
-    def bar(self, x, y, w, h, frac, col, back=(20, 24, 32), border=C.WALL_TOP):
-        pygame.draw.rect(self.s, back, (x, y, w, h))
-        if frac > 0:
-            pygame.draw.rect(self.s, col, (x, y, max(1, int(w * min(1.0, frac))), h))
-        pygame.draw.rect(self.s, border, (x, y, w, h), 1)
+    def _burst(self, x, y, col, n, kind, speed=80.0):
+        for _ in range(n):
+            a = self.rng.uniform(0, math.tau)
+            sp = self.rng.uniform(0.4, 1.0) * speed
+            life = self.rng.uniform(0.25, 0.55)
+            self.particles.append(dict(kind=kind, x=x, y=y, vx=math.cos(a) * sp,
+                                       vy=math.sin(a) * sp - (30 if kind == "shard" else 0),
+                                       life=life, max=life, color=col, size=2))
 
-    def glyph(self, element: Element | None, cx, cy, size, surf=None, color=None, outline=True):
-        """Element glyph: Rock hexagon, Paper folded diamond, Scissors crossed chevrons."""
-        surf = surf or self.s
-        col = color or ecol(element)
-        dark = shade(col, 0.45)
-        if element is Element.ROCK:
-            pts = [(cx + size * math.cos(math.pi / 6 + k * math.pi / 3),
-                    cy + size * math.sin(math.pi / 6 + k * math.pi / 3)) for k in range(6)]
-            pygame.draw.polygon(surf, col, pts)
-            if outline:
-                pygame.draw.polygon(surf, dark, pts, 1)
-        elif element is Element.PAPER:
-            pts = [(cx, cy - size), (cx + size * 0.75, cy), (cx, cy + size), (cx - size * 0.75, cy)]
-            pygame.draw.polygon(surf, col, pts)
-            pygame.draw.polygon(surf, shade(col, 1.25), [pts[0], pts[1], (cx, cy)])
-            if outline:
-                pygame.draw.polygon(surf, dark, pts, 1)
-            pygame.draw.line(surf, dark, pts[3], pts[1], 1)
-        elif element is Element.SCISSORS:
-            w = max(2, int(size / 3))
-            pygame.draw.line(surf, col, (cx - size, cy - size * 0.8), (cx + size, cy + size * 0.8), w)
-            pygame.draw.line(surf, col, (cx - size, cy + size * 0.8), (cx + size, cy - size * 0.8), w)
-            pygame.draw.circle(surf, col, (int(cx - size), int(cy - size * 0.8)), max(2, w), 1)
-            pygame.draw.circle(surf, col, (int(cx - size), int(cy + size * 0.8)), max(2, w), 1)
-        else:  # unblessed: an open ring
-            pygame.draw.circle(surf, col, (int(cx), int(cy)), int(size), max(1, int(size / 4)))
+    def _ring(self, x, y, col, r, life, kind="ring"):
+        self.particles.append(dict(kind=kind, x=x, y=y, vx=0, vy=0, life=life, max=life,
+                                   color=col, size=r))
 
-    def button(self, rect, label, hot=False, enabled=True, font=None, accent=C.GOLD):
-        rect = pygame.Rect(rect)
-        fill = (52, 60, 78) if hot and enabled else (36, 42, 56)
-        pygame.draw.rect(self.s, fill, rect, border_radius=3)
-        pygame.draw.rect(self.s, accent if hot and enabled else C.WALL_COL, rect, 1, border_radius=3)
-        self.text(label, rect.center, font or self.font_m, C.TEXT if enabled else C.TEXT_DIM, center=True)
+    def update(self, dt: float) -> None:
+        self.t += dt
+        self.vignette = max(0.0, self.vignette - dt * 1.5)
+        for pt in self.particles:
+            pt["life"] -= dt
+            pt["x"] += pt["vx"] * dt
+            pt["y"] += pt["vy"] * dt
+            if pt["kind"] == "shard":
+                pt["vy"] += 160 * dt
+            else:
+                pt["vx"] *= max(0.0, 1 - 3 * dt)
+                pt["vy"] *= max(0.0, 1 - 3 * dt)
+        self.particles = [pt for pt in self.particles if pt["life"] > 0]
 
-    def dim(self, alpha=170):
-        self.overlay.fill((8, 10, 16, alpha))
-        self.s.blit(self.overlay, (0, 0))
+    def shake_offset(self, world) -> tuple[float, float]:
+        if not self.shake_enabled or world.shake <= 0:
+            return 0.0, 0.0
+        return (round(math.sin(self.t * 91) * world.shake * 0.6),
+                round(math.cos(self.t * 77) * world.shake * 0.6))
 
-    # ================================================================= world
-    def draw_run(self, run: Run, paused=False):
-        world = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H))
-        self._draw_world(world, run)
-        ox = oy = 0
-        if self.shake_enabled and run.shake > 0 and not paused:
-            ox = int(round(math.sin(run.time * 91) * run.shake * 0.6))
-            oy = int(round(math.cos(run.time * 77) * run.shake * 0.6))
-        self.s.fill(C.BG)
-        self.s.blit(world, (ox, oy))
-        self._draw_hud(run)
-        self._draw_banners(run)
-        if self.debug:
-            self._draw_debug(run)
-
-    def _draw_world(self, surf: pygame.Surface, run: Run):
+    # ------------------------------------------------------------ world
+    def draw_world(self, run, target=None) -> pygame.Surface:
+        w = run.world
+        surf = self.surf
         ax, ay, aw, ah = C.ARENA
         surf.fill(C.BG)
         for ty in range(ay, ay + ah, C.TILE):
             for tx in range(ax, ax + aw, C.TILE):
                 col = C.FLOOR if ((tx // C.TILE) + (ty // C.TILE)) % 2 == 0 else C.FLOOR_ALT
                 pygame.draw.rect(surf, col, (tx, ty, C.TILE, C.TILE))
-        # Walls: base layer
-        for r in run.room.walls:
+        for r in w.layout.walls:
             pygame.draw.rect(surf, C.WALL_COL, (r.x, r.y, r.w, r.h))
         pygame.draw.rect(surf, C.WALL_TOP, (ax - 1, ay - 1, aw + 2, ah + 2), 1)
-        # Entry arch (decorative) and door
-        pygame.draw.rect(surf, C.WALL_DARK, (0, run.room.entry[1] - 20, C.WALL, 40))
-        d = run.room.door
-        if run.door_open:
+        pygame.draw.rect(surf, C.WALL_DARK, (0, w.layout.entry[1] - 20, C.WALL, 40))
+        d = w.layout.door
+        if w.door_open:
             pygame.draw.rect(surf, C.FLOOR_ALT, (d.x, d.y, d.w, d.h))
-            pulse = 0.6 + 0.4 * math.sin(run.time * 6)
+            pulse = 0.6 + 0.4 * math.sin(self.t * 6)
             pygame.draw.rect(surf, shade(C.GOLD, pulse), (d.x, d.y, d.w, d.h), 2)
             cx, cy = d.x - 14, d.y + d.h / 2
             pygame.draw.polygon(surf, C.GOLD, [(cx, cy - 6), (cx + 8, cy), (cx, cy + 6)])
@@ -157,72 +156,211 @@ class Renderer:
                 pygame.draw.line(surf, shade(C.GOLD, 0.6), (d.x + 2, yy), (d.x + d.w - 3, yy), 2)
 
         ov = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H), pygame.SRCALPHA)
-        # Ground layer: shadows, telegraphs, blasts, spawn rings
-        p = run.player
+        p = w.player
+        # ground: stations, pickups, shadows, telegraphs, glyphs, fields, markers
+        for st in w.stations:
+            self._draw_station(ov, st)
+        for pk in w.pickups:
+            self._draw_pickup(ov, pk)
+        for f in w.fields:
+            self._draw_field(ov, f)
+        for gl in w.glyphs:
+            self._draw_glyph_effect(ov, gl)
         pygame.draw.ellipse(ov, C.SHADOW, (p.x - 7, p.y - 3, 14, 6))
-        for e in run.enemies:
-            w = e.collider * 2.2
-            pygame.draw.ellipse(ov, C.SHADOW, (e.x - w / 2, e.y - w / 5, w, w / 2.5))
-            self._draw_telegraph(ov, e, run)
-        for bl in run.blasts:
-            frac = max(0.0, bl.life / 0.25)
-            col = C.HOSTILE if bl.hostile else ecol(bl.elements[0])
-            pygame.draw.circle(ov, (*col, int(110 * frac)), (int(bl.x), int(bl.y)), int(bl.radius))
-            pygame.draw.circle(ov, (*col, 230), (int(bl.x), int(bl.y)), int(bl.radius * (1.1 - 0.3 * frac)), 2)
+        for e in w.enemies:
+            sz = e.look.get("size", 10) * (1.6 if e.boss else 1.0)
+            pygame.draw.ellipse(ov, C.SHADOW, (e.x - sz, e.y - sz * 0.35, sz * 2, sz * 0.7))
+            self._draw_spawn_or_tele(ov, e)
+        if target is not None and target.hp > 0:
+            r = target.hurt + 5 + math.sin(self.t * 8)
+            pygame.draw.circle(ov, (*C.FRIENDLY, 200), (int(target.x), int(target.y)), int(r), 1)
+        for m in w.markers:
+            self._draw_marker(ov, m)
         for a in p.afterimages:
-            alpha = int(160 * a[2] / 0.25)
-            self._draw_player_shape(ov, a[0], a[1], p.facing, (150, 170, 220, alpha), None)
-        for pr in run.projectiles:
-            pygame.draw.circle(ov, (0, 0, 0, 70), (int(pr.x), int(pr.y)), int(pr.radius))
+            alpha = int(150 * a[2] / 0.25)
+            self._player_shape(ov, a[0], a[1], (150, 170, 220, alpha), None)
+        for b in w.bolts:
+            pygame.draw.circle(ov, (0, 0, 0, 70), (int(b.x), int(b.y)), max(1, int(b.radius)))
         surf.blit(ov, (0, 0))
 
-        # Y-sorted sprites: actors by feet, pillars by their base.
-        items = [(r.bottom, 0, r) for r in run.room.pillars]
+        items = [(r.bottom, 0, r) for r in w.layout.pillars]
         items.append((p.y, 1, p))
-        items += [(e.y, 2, e) for e in run.enemies]
-        items += [(pr.y, 3, pr) for pr in run.projectiles]
+        items += [(e.y, 2, e) for e in w.enemies]
+        items += [(b.y, 3, b) for b in w.bolts]
         items.sort(key=lambda t: (t[0], t[1]))
         for _, kind, obj in items:
             if kind == 0:
                 self._draw_pillar(surf, obj)
             elif kind == 1:
-                self._draw_player(surf, run)
+                self._draw_player(surf, w)
             elif kind == 2:
-                self._draw_enemy(surf, obj, run)
+                self._draw_enemy(surf, obj)
             else:
-                self._draw_projectile(surf, obj)
+                self._draw_bolt(surf, obj)
 
-        # Effect layer: melee arcs, shield
         fx = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H), pygame.SRCALPHA)
-        for m in run.melees:
-            self._draw_arc(fx, m)
-        if p.shield:
-            s = p.shield
-            col = ecol(s.affinity)
-            r = int(C.DEFENSE["radius"] * (0.8 if s.secondary else 1.0))
-            alpha = 90 if s.life > 0.3 or int(s.life * 20) % 2 else 30
-            pygame.draw.circle(fx, (*col, alpha), (int(p.x), int(p.y - 9)), r)
-            pygame.draw.circle(fx, (*C.FRIENDLY, 220), (int(p.x), int(p.y - 9)), r, 1)
-            self.glyph(s.affinity, p.x + r - 2, p.y - 9 - r + 2, 4, surf=fx)
+        for s in w.strikes:
+            self._draw_strike(fx, s)
+        self._draw_wards(fx, p)
+        for e in w.enemies:
+            self._draw_enemy_status(fx, e)
+        self._draw_particles(fx)
         surf.blit(fx, (0, 0))
-        if p.shield:
-            s = p.shield
-            frac = s.durability / max(1.0, s.max_durability)
-            pygame.draw.rect(surf, (20, 24, 32), (p.x - 12, p.y + 5, 24, 3))
-            pygame.draw.rect(surf, ecol(s.affinity), (p.x - 12, p.y + 5, int(24 * frac), 3))
+        if self.debug:
+            self._draw_debug(surf, w)
+        return surf
 
-        for pu in run.popups:
-            font = self.font_m if pu.big else self.font_s
-            self.text(pu.text, (pu.x, pu.y), font, pu.color, center=True, surf=surf)
+    def present(self, screen: pygame.Surface, disp: Display) -> None:
+        screen.fill((6, 7, 10))
+        s = disp.scale
+        size = (int(round(C.LOGICAL_W * s)), int(round(C.LOGICAL_H * s)))
+        if s >= 1 and float(s).is_integer():
+            img = pygame.transform.scale(self.surf, size)
+        else:
+            img = pygame.transform.smoothscale(self.surf, size)
+        sx, sy = disp.world_to_screen(0, 0)
+        clip = disp.ui_rect(0, 0, C.LOGICAL_W, C.LOGICAL_H)
+        screen.set_clip(clip)
+        screen.blit(img, (int(round(sx)), int(round(sy))))
+        screen.set_clip(None)
 
+    # ------------------------------------------------------------ pieces
     def _draw_pillar(self, surf, r):
         h = 14
-        pygame.draw.rect(surf, C.WALL_DARK, (r.x, r.y - h + r.h, r.w, h))           # front face
-        pygame.draw.rect(surf, C.WALL_COL, (r.x, r.y - h, r.w, r.h))                # top face
+        pygame.draw.rect(surf, C.WALL_DARK, (r.x, r.y - h + r.h, r.w, h))
+        pygame.draw.rect(surf, C.WALL_COL, (r.x, r.y - h, r.w, r.h))
         pygame.draw.rect(surf, C.WALL_TOP, (r.x, r.y - h, r.w, r.h), 1)
-        pygame.draw.line(surf, (25, 29, 38), (r.x, r.bottom), (r.right - 1, r.bottom), 1)
 
-    def _draw_player_shape(self, surf, x, y, facing, col, outline):
+    def _draw_station(self, ov, st):
+        x, y = int(st.x), int(st.y)
+        if st.kind == "merchant":
+            pygame.draw.rect(ov, (92, 66, 44), (x - 22, y - 6, 44, 12))
+            for k in range(5):
+                col = C.GOLD if k % 2 == 0 else (150, 70, 60)
+                pygame.draw.rect(ov, col, (x - 24 + k * 10, y - 26, 10, 8))
+            pygame.draw.line(ov, (70, 50, 34), (x - 22, y - 18), (x - 22, y - 6), 2)
+            pygame.draw.line(ov, (70, 50, 34), (x + 22, y - 18), (x + 22, y - 6), 2)
+            pygame.draw.circle(ov, C.GOLD, (x - 8, y - 9), 3)
+            pygame.draw.circle(ov, C.PAPER_COL, (x + 6, y - 9), 3)
+        elif st.kind == "forge":
+            glow = 120 + int(60 * math.sin(self.t * 5))
+            pygame.draw.circle(ov, (255, 140, 60, 60), (x, y - 8), 22)
+            pygame.draw.polygon(ov, (110, 116, 130), [(x - 16, y - 14), (x + 18, y - 14),
+                                                      (x + 10, y - 8), (x - 10, y - 8)])
+            pygame.draw.rect(ov, (80, 86, 98), (x - 6, y - 8, 12, 10))
+            pygame.draw.rect(ov, (90, 96, 110), (x - 12, y + 2, 24, 4))
+            pygame.draw.circle(ov, (255, glow, 60), (x + 16, y - 20), 4)
+        else:
+            pygame.draw.rect(ov, C.WALL_TOP, (x - 6, y - 30, 12, 30))
+            pygame.draw.rect(ov, C.WALL_COL, (x - 10, y - 2, 20, 4))
+            col = C.GOLD if "Shrine" in st.label else C.UNBLESSED_COL
+            pygame.draw.circle(ov, (*col, 90 + int(50 * math.sin(self.t * 3))), (x, y - 34), 7)
+            pygame.draw.circle(ov, col, (x, y - 34), 7, 1)
+
+    def _draw_pickup(self, ov, pk):
+        x, y = int(pk.x), int(pk.y)
+        bob = math.sin(self.t * 5 + x) * 1.5
+        if pk.kind == "gold":
+            pygame.draw.circle(ov, C.GOLD, (x, int(y - 4 + bob)), 3)
+            pygame.draw.circle(ov, shade(C.GOLD, 0.6), (x, int(y - 4 + bob)), 3, 1)
+        elif pk.kind == "fragment":
+            yy = y - 6 + bob
+            pts = [(x, yy - 5), (x + 3, yy), (x, yy + 5), (x - 3, yy)]
+            pygame.draw.polygon(ov, C.UNBLESSED_COL, pts)
+            pygame.draw.polygon(ov, C.TEXT, pts, 1)
+        elif pk.kind == "relic":
+            pygame.draw.rect(ov, C.WALL_TOP, (x - 9, y - 4, 18, 6))
+            pygame.draw.circle(ov, (*C.UNBLESSED_COL, 70 + int(50 * math.sin(self.t * 4))),
+                               (x, y - 14), 13)
+            el = pk.payload[1].primary if isinstance(pk.payload, tuple) else None
+            draw_glyph(ov, el, x, y - 14 + bob, 5)
+        else:
+            pygame.draw.circle(ov, C.HP_COL, (x, y - 4), 3)
+
+    def _draw_field(self, ov, f):
+        col = C.HOSTILE if f.hostile else ecol(f.elements[0])
+        frac = max(0.0, f.life / max(0.01, f.max_life))
+        a = int(60 + 60 * frac)
+        if f.kind == "line":
+            pygame.draw.line(ov, (*col, a), (f.x0, f.y0), (f.x1, f.y1), max(2, int(f.radius * 2)))
+            pygame.draw.line(ov, (*col, 230), (f.x0, f.y0), (f.x1, f.y1), 1)
+        else:
+            pygame.draw.circle(ov, (*col, a), (int(f.x0), int(f.y0)), int(f.radius))
+            pygame.draw.circle(ov, (*col, 220), (int(f.x0), int(f.y0)), int(f.radius), 1)
+
+    def _draw_glyph_effect(self, ov, g):
+        col = C.HOSTILE if g.hostile else ecol(g.elements[0])
+        x, y, r = int(g.x), int(g.y), int(g.radius)
+        if not g.fired:
+            frac = 1 - max(0.0, g.delay) / max(0.01, g.total)
+            pygame.draw.circle(ov, (*col, int(40 + 80 * frac)), (x, y), max(1, int(r * frac)))
+            pygame.draw.circle(ov, (*col, 230), (x, y), r, 1)
+            if not g.hostile:
+                draw_glyph(ov, g.elements[0], x, y, 3)
+        else:
+            a = int(200 * max(0.0, g.life / 0.25))
+            pygame.draw.circle(ov, (*col, a // 2), (x, y), r)
+            pygame.draw.circle(ov, (*col, a), (x, y), r + 2, 2)
+
+    def _draw_marker(self, ov, m):
+        el = m.get("element")
+        col = m.get("color") or (ecol(el) if el is not None else C.GOLD)
+        col = tuple(col[:3])
+        shape = m.get("shape", "circle")
+        x, y = int(m.get("x", 0)), int(m.get("y", 0))
+        r = int(m.get("r", 6))
+        if shape == "line":
+            pygame.draw.line(ov, (*col, 200), (x, y), (int(m.get("x2", x)), int(m.get("y2", y))), 2)
+        elif shape == "ring":
+            pygame.draw.circle(ov, (*col, 220), (x, y), max(1, r), 1)
+        elif shape == "circle":
+            pygame.draw.circle(ov, (*col, 90), (x, y), max(1, r))
+            pygame.draw.circle(ov, (*col, 230), (x, y), max(1, r), 1)
+            if el is not None:
+                draw_glyph(ov, el, x, y, max(2, r * 0.5))
+
+    def _draw_spawn_or_tele(self, ov, e):
+        x, y = int(e.x), int(e.y)
+        if e.spawn_timer > 0:
+            total = 1.4 if e.boss else C.ENEMY_SPAWN_TIME
+            frac = max(0.0, min(1.0, 1 - e.spawn_timer / total))
+            r = int(e.collider + 18 * (1 - frac))
+            pygame.draw.circle(ov, (*ecol(e.affinity), int(60 + 120 * frac)), (x, y), max(2, r), 2)
+            draw_glyph(ov, e.affinity, x, y - 8, 3 + 5 * frac)
+            return
+        for t in e.tele or ():
+            self._draw_tele(ov, t)
+
+    def _draw_tele(self, ov, t):
+        shape = t.get("shape", "ring")
+        x, y = t.get("x", 0), t.get("y", 0)
+        prog = max(0.0, min(1.0, t.get("progress", 0.5)))
+        col = tuple(t.get("color", C.HOSTILE)[:3])
+        r = t.get("r", 30)
+        if shape in ("ring", "circle"):
+            pygame.draw.circle(ov, (*col, int(30 + 80 * prog)), (int(x), int(y)), max(1, int(r * prog)))
+            pygame.draw.circle(ov, (*col, 230), (int(x), int(y)), max(1, int(r)), 2)
+        elif shape == "arc":
+            ang = t.get("angle", 0.0)
+            half = _half(t)
+            pts = [(x, y)]
+            for k in range(13):
+                a = ang - half + 2 * half * k / 12
+                pts.append((x + math.cos(a) * r, y + math.sin(a) * r))
+            pygame.draw.polygon(ov, (*col, int(30 + 80 * prog)), pts)
+            pygame.draw.lines(ov, (*col, 230), True, pts, 1)
+        elif shape == "line":
+            if "x2" in t:
+                x2, y2 = t["x2"], t["y2"]
+            else:
+                ang = t.get("angle", 0.0)
+                ln = t.get("length", 60)
+                x2, y2 = x + math.cos(ang) * ln, y + math.sin(ang) * ln
+            wdt = max(2, int(t.get("width", 8)))
+            pygame.draw.line(ov, (*col, int(40 + 80 * prog)), (x, y), (x2, y2), wdt)
+            pygame.draw.line(ov, (*col, 230), (x, y), (x2, y2), 1)
+
+    def _player_shape(self, surf, x, y, col, outline):
         cloak = [(x - 7, y), (x + 7, y), (x + 4, y - 14), (x - 4, y - 14)]
         pygame.draw.polygon(surf, col, cloak)
         pygame.draw.circle(surf, col, (int(x), int(y - 17)), 5)
@@ -230,272 +368,331 @@ class Renderer:
             pygame.draw.polygon(surf, outline, cloak, 1)
             pygame.draw.circle(surf, outline, (int(x), int(y - 17)), 5, 1)
 
-    def _draw_player(self, surf, run: Run):
-        p = run.player
+    def _draw_player(self, surf, w):
+        p = w.player
         if p.hit_iframes > 0 and int(p.hit_iframes * 30) % 2 == 0:
             return
-        body = (225, 235, 255) if p.flash > 0 else (62, 74, 102)
-        self._draw_player_shape(surf, p.x, p.y, p.facing, body, C.FRIENDLY)
-        # hood shadow + eyes facing aim
+        body = (62, 74, 102)
+        outline = C.FRIENDLY
+        a = p.action
+        if p.flash > 0:
+            body = (225, 235, 255)
+        elif a is not None:
+            el = a.elements[0] if a.elements else None
+            if a.phase == "windup":
+                body = (48, 56, 78)
+                outline = shade(ecol(el), 0.9)
+            elif a.phase == "active":
+                body = shade(ecol(el), 0.8)
+                outline = (255, 255, 255)
+        self._player_shape(surf, p.x, p.y, body, outline)
         fx, fy = math.cos(p.facing), math.sin(p.facing)
-        pygame.draw.circle(surf, (30, 34, 46), (int(p.x + fx * 1.5), int(p.y - 17 + fy * 1.0)), 3)
+        pygame.draw.circle(surf, (30, 34, 46), (int(p.x + fx * 1.5), int(p.y - 17 + fy)), 3)
         pygame.draw.circle(surf, C.GOLD, (int(p.x + fx * 2.5), int(p.y - 17 + fy * 1.5)), 1)
-        # focus orb toward the aim
-        pygame.draw.circle(surf, (*C.TEXT,), (int(p.x + fx * 11), int(p.y - 9 + fy * 8)), 2)
+        pygame.draw.circle(surf, C.TEXT, (int(p.x + fx * 11), int(p.y - 9 + fy * 8)), 2)
+        if a is not None and a.phase == "windup":
+            frac = min(1.0, a.t / max(0.01, a.stage["windup"]))
+            pygame.draw.arc(surf, ecol(a.elements[0]), (p.x - 10, p.y - 4, 20, 8), 0,
+                            math.tau * frac, 1)
 
-    def _draw_enemy(self, surf, e, run: Run):
+    def _draw_enemy(self, surf, e):
         if e.spawn_timer > 0:
-            return  # drawn as a telegraph on the ground layer
-        col = (240, 240, 240) if e.flash > 0 else ecol(e.affinity)
-        x, y = e.x, e.y
-        if e.guardian:
-            cy = y - 22
-            pygame.draw.circle(surf, shade(col, 0.55), (int(x), int(cy)), 16)
-            pygame.draw.circle(surf, C.HOSTILE, (int(x), int(cy)), 16, 2)
-            ring_r = 22 + 2 * math.sin(run.time * 3)
-            pygame.draw.ellipse(surf, C.GOLD, (x - ring_r, cy - ring_r / 3, ring_r * 2, ring_r * 2 / 3), 2)
-            self.glyph(e.affinity, x, cy, 9, surf=surf, color=col)
-            # crown points
-            for k in (-1, 0, 1):
-                bx = x + k * 7
-                pygame.draw.polygon(surf, C.GOLD, [(bx - 3, cy - 15), (bx + 3, cy - 15), (bx, cy - 22)])
-            if e.next_affinity is not None and int(run.time * 6) % 2 == 0:
-                self.glyph(e.next_affinity, x, cy - 32, 6, surf=surf)
-                self.text("SHIFT", (x, cy - 44), self.font_xs, C.GOLD, center=True, surf=surf)
             return
-        if e.affinity is Element.ROCK:
-            pts = [(x + 11 * math.cos(math.pi / 6 + k * math.pi / 3),
-                    y - 11 + 11 * math.sin(math.pi / 6 + k * math.pi / 3)) for k in range(6)]
+        col = (240, 240, 240) if e.flash > 0 else ecol(e.affinity)
+        dark = shade(col, 0.5)
+        x, y = e.x, e.y
+        size = e.look.get("size", 10) * (1.0 if not e.boss else 1.0)
+        shape = e.look.get("shape", "circle")
+        ang = math.atan2(e.aim[1], e.aim[0]) if e.aim else 0.0
+        out = C.HOSTILE
+        if shape == "post":
+            pygame.draw.rect(surf, (120, 92, 64), (x - 2, y - size * 2, 4, size * 2))
+            pygame.draw.rect(surf, (140, 108, 74), (x - size * 0.8, y - size * 1.6, size * 1.6, 3))
+            pygame.draw.circle(surf, col, (int(x), int(y - size * 2)), int(size * 0.5))
+            top = y - size * 2.6
+        elif shape == "block":
+            cy = y - size
+            pts = [(x + size * math.cos(math.pi / 6 + k * math.pi / 3),
+                    cy + size * math.sin(math.pi / 6 + k * math.pi / 3)) for k in range(6)]
             pygame.draw.polygon(surf, col, pts)
-            pygame.draw.polygon(surf, C.HOSTILE, pts, 1)
-            pygame.draw.line(surf, (40, 30, 22), (x - 5, y - 13), (x + 5, y - 13), 2)
-            top = y - 24
-        elif e.affinity is Element.PAPER:
-            bob = 2 * math.sin(run.time * 4 + e.id)
-            cy = y - 14 + bob
-            pts = [(x, cy - 11), (x + 7, cy), (x, cy + 9), (x - 7, cy)]
+            pygame.draw.polygon(surf, out, pts, 1)
+            pygame.draw.line(surf, (40, 30, 22), (x - size * 0.45, cy - 2), (x + size * 0.45, cy - 2), 2)
+            top = cy - size - 2
+        elif shape == "kite":
+            cy = y - size - 4 + 2 * math.sin(self.t * 4 + e.id)
+            pts = [(x, cy - size), (x + size * 0.65, cy), (x, cy + size * 0.8), (x - size * 0.65, cy)]
             pygame.draw.polygon(surf, col, pts)
             pygame.draw.polygon(surf, shade(col, 1.2), [pts[0], pts[1], (x, cy)])
-            pygame.draw.line(surf, shade(col, 0.5), pts[3], pts[1], 1)
-            pygame.draw.polygon(surf, C.HOSTILE, pts, 1)
-            top = cy - 14
-        else:
-            a = math.atan2(e.aim[1], e.aim[0]) if e.state in ("windup", "lunge") else \
-                math.atan2(run.player.y - y, run.player.x - x)
-            cy = y - 10
-            ca, sa = math.cos(a), math.sin(a)
+            pygame.draw.polygon(surf, out, pts, 1)
+            top = cy - size - 3
+        elif shape == "chevron":
+            cy = y - size
+            ca, sa = math.cos(ang), math.sin(ang)
 
             def rot(px, py):
                 return (x + px * ca - py * sa, cy + px * sa + py * ca)
+            s = size / 8
             for off in (-4, 4):
-                pts = [rot(off - 4, -7), rot(off + 5, 0), rot(off - 4, 7), rot(off - 1, 0)]
+                pts = [rot((off - 4) * s, -7 * s), rot((off + 5) * s, 0), rot((off - 4) * s, 7 * s),
+                       rot((off - 1) * s, 0)]
                 pygame.draw.polygon(surf, col, pts)
-                pygame.draw.polygon(surf, C.HOSTILE, pts, 1)
-            top = cy - 13
-        # label + health (shape + label, never colour alone)
-        letter = e.affinity.value[0]
-        self.text(letter, (x - 10, top - 6), self.font_xs, ecol(e.affinity), surf=surf)
-        frac = max(0.0, e.hp / e.max_hp)
-        pygame.draw.rect(surf, (20, 24, 32), (x - 9, top - 3, 18, 3))
-        pygame.draw.rect(surf, C.HP_COL, (x - 9, top - 3, int(18 * frac), 3))
-
-    def _draw_telegraph(self, ov, e, run: Run):
-        x, y = int(e.x), int(e.y)
-        if e.spawn_timer > 0:
-            total = 1.4 if e.guardian else C.ENEMY_SPAWN_TIME
-            frac = 1 - e.spawn_timer / total
-            r = int(e.collider + 18 * (1 - frac))
-            pygame.draw.circle(ov, (*ecol(e.affinity), int(60 + 120 * frac)), (x, y), max(2, r), 2)
-            self.glyph(e.affinity, x, y - 8, 3 + 5 * frac, surf=ov)
-            return
-        if e.state != "windup":
-            return
-        st = e.stats
-        total = st.get("windup") or (st["slam_windup"] if e.attack == "slam" else st["burst_windup"])
-        frac = max(0.0, min(1.0, 1 - e.timer / total))
-        if e.guardian:
-            if e.attack == "slam":
-                r = st["slam_radius"]
-                pygame.draw.circle(ov, (*C.HOSTILE, int(40 + 70 * frac)), (x, y), int(r * frac))
-                pygame.draw.circle(ov, (*C.HOSTILE, 220), (x, y), int(r), 2)
-            else:
-                for k in range(st["burst_orbs"]):
-                    a = math.tau * k / st["burst_orbs"] + run.time
-                    rr = 20 + 30 * frac
-                    pygame.draw.circle(ov, (*C.HOSTILE, 200), (int(x + math.cos(a) * rr), int(y - 22 + math.sin(a) * rr)), 2)
-                pygame.draw.circle(ov, (*C.HOSTILE, 160), (x, y - 22), int(24 + 30 * frac), 1)
-            return
-        if e.affinity is Element.ROCK:
-            r = st["slam_radius"]
-            pygame.draw.circle(ov, (*C.HOSTILE, int(35 + 70 * frac)), (x, y), int(r * frac))
-            pygame.draw.circle(ov, (*C.HOSTILE, 220), (x, y), int(r), 2)
-        elif e.affinity is Element.PAPER:
-            ex, ey = x + e.aim[0] * 70, y - 14 + e.aim[1] * 70
-            pygame.draw.line(ov, (*C.HOSTILE, int(80 + 150 * frac)), (x, y - 14), (ex, ey), 1 + int(2 * frac))
-            pygame.draw.circle(ov, (*C.PAPER_COL, int(120 + 100 * frac)), (x, y - 14), int(4 + 6 * frac), 1)
+                pygame.draw.polygon(surf, out, pts, 1)
+            top = cy - size - 3
+        elif shape == "knight":
+            h = size * 2.2
+            body = [(x - size * 0.6, y), (x + size * 0.6, y), (x + size * 0.35, y - h * 0.65),
+                    (x - size * 0.35, y - h * 0.65)]
+            pygame.draw.polygon(surf, dark, body)
+            pygame.draw.polygon(surf, out, body, 1)
+            pygame.draw.circle(surf, col, (int(x), int(y - h * 0.78)), max(2, int(size * 0.35)))
+            pygame.draw.circle(surf, out, (int(x), int(y - h * 0.78)), max(2, int(size * 0.35)), 1)
+            hx, hy = x + math.cos(ang) * size * 0.5, y - h * 0.45 + math.sin(ang) * size * 0.3
+            pygame.draw.line(surf, (230, 236, 245), (hx, hy),
+                             (hx + math.cos(ang) * size * 1.3, hy + math.sin(ang) * size * 1.3), 2)
+            pygame.draw.circle(surf, col, (int(x - math.cos(ang) * 2), int(y - h * 0.45)), 3)
+            top = y - h - 3
+        elif shape == "colossus":
+            cy = y - size * 1.4
+            pygame.draw.circle(surf, dark, (int(x), int(cy)), int(size))
+            pygame.draw.circle(surf, out, (int(x), int(cy)), int(size), 2)
+            rr = size * 1.4 + 2 * math.sin(self.t * 3)
+            pygame.draw.ellipse(surf, C.GOLD, (x - rr, cy - rr / 3, rr * 2, rr * 2 / 3), 2)
+            draw_glyph(surf, e.affinity, x, cy, size * 0.55, col)
+            for k in (-1, 0, 1):
+                bx = x + k * size * 0.45
+                pygame.draw.polygon(surf, C.GOLD, [(bx - 3, cy - size + 1), (bx + 3, cy - size + 1),
+                                                   (bx, cy - size - 6)])
+            top = cy - size - 8
+        elif shape == "mage":
+            h = size * 2.4
+            robe = [(x - size * 0.7, y), (x + size * 0.7, y), (x, y - h * 0.8)]
+            pygame.draw.polygon(surf, dark, robe)
+            pygame.draw.polygon(surf, out, robe, 1)
+            pygame.draw.polygon(surf, col, [(x - size * 0.5, y - h * 0.72), (x + size * 0.5, y - h * 0.72),
+                                            (x + size * 0.15, y - h)])
+            ox = x + math.cos(self.t * 3) * size * 0.9
+            oy = y - h * 0.6 + math.sin(self.t * 3) * 3
+            pygame.draw.circle(surf, col, (int(ox), int(oy)), max(2, int(size * 0.3)))
+            pygame.draw.circle(surf, (255, 255, 255), (int(ox), int(oy)), max(2, int(size * 0.3)), 1)
+            top = y - h - 3
+        elif shape == "wisp":
+            cy = y - size - 4 + 2 * math.sin(self.t * 6 + e.id)
+            pygame.draw.circle(surf, shade(col, 0.6), (int(x - math.cos(ang) * 4), int(cy + 2)),
+                               max(1, int(size * 0.6)))
+            pygame.draw.circle(surf, col, (int(x), int(cy)), max(2, int(size * 0.8)))
+            pygame.draw.circle(surf, out, (int(x), int(cy)), max(2, int(size * 0.8)), 1)
+            top = cy - size - 2
+        elif shape == "sentinel":
+            cy = y - size
+            pygame.draw.rect(surf, dark, (x - size * 0.6, cy - size, size * 1.2, size * 2))
+            pygame.draw.rect(surf, out, (x - size * 0.6, cy - size, size * 1.2, size * 2), 1)
+            sx, sy = x + math.cos(ang) * size * 0.8, cy + math.sin(ang) * size * 0.5
+            pygame.draw.circle(surf, col, (int(sx), int(sy)), max(3, int(size * 0.7)))
+            pygame.draw.circle(surf, C.GUARD_COL, (int(sx), int(sy)), max(3, int(size * 0.7)), 1)
+            top = cy - size - 3
         else:
-            length = st["lunge_speed"] * st["lunge_time"]
-            ex, ey = x + e.aim[0] * length, y + e.aim[1] * length
-            w = int(e.hurt * 2)
-            pygame.draw.line(ov, (*C.HOSTILE, int(50 + 80 * frac)), (x, y), (ex, ey), w)
-            pygame.draw.line(ov, (*C.HOSTILE, 230), (x, y), (ex, ey), 1)
+            cy = y - size
+            pygame.draw.circle(surf, col, (int(x), int(cy)), int(size))
+            pygame.draw.circle(surf, out, (int(x), int(cy)), int(size), 1)
+            top = cy - size - 3
+        if shape not in ("colossus",):
+            draw_glyph(surf, e.affinity, x + size + 4, top + 2, 3)
+        frac = max(0.0, e.hp / max(1.0, e.max_hp))
+        bw = 20 if not e.boss else 0
+        if bw:
+            pygame.draw.rect(surf, (18, 21, 29), (x - bw / 2, top - 3, bw, 3))
+            pygame.draw.rect(surf, C.HP_COL, (x - bw / 2, top - 3, int(bw * frac), 3))
+        if e.elite:
+            pygame.draw.circle(surf, C.UNBLESSED_COL, (int(x - size - 4), int(top + 2)), 2)
+        e.data["_top"] = top
 
-    def _draw_projectile(self, surf, pr):
-        col = ecol(pr.elements[0])
-        x, y = int(pr.x), int(pr.y - 8)
-        r = int(max(2, pr.radius))
+    def _draw_enemy_status(self, fx, e):
+        if e.spawn_timer > 0 or e.hp <= 0:
+            return
+        size = e.look.get("size", 10)
+        cy = e.y - size
+        if e.opening > 0:
+            r = size + 6 + 1.5 * math.sin(self.t * 14)
+            pygame.draw.circle(fx, (*C.OPENING_COL, 230), (int(e.x), int(cy)), int(r), 2)
+            for k in range(6):
+                a = k * math.tau / 6 + self.t
+                pygame.draw.line(fx, (*C.OPENING_COL, 230),
+                                 (e.x + math.cos(a) * (r - 3), cy + math.sin(a) * (r - 3)),
+                                 (e.x + math.cos(a + 0.2) * (r + 3), cy + math.sin(a + 0.2) * (r + 3)), 1)
+        if e.guard > 0:
+            ang = math.atan2(e.aim[1], e.aim[0]) if e.aim else 0.0
+            half = math.radians(e.guard_half_angle)
+            r = size + 7
+            rect = (e.x - r, cy - r, r * 2, r * 2)
+            pygame.draw.arc(fx, (*C.GUARD_COL, 240), rect, -ang - half, -ang + half, 3)
+        if e.stagger > 0:
+            for k in range(3):
+                a = self.t * 6 + k * math.tau / 3
+                sx, sy = e.x + math.cos(a) * 8, e.data.get("_top", cy - size) - 4 + math.sin(a) * 2
+                pygame.draw.line(fx, (*C.OPENING_COL, 255), (sx - 2, sy), (sx + 2, sy), 1)
+                pygame.draw.line(fx, (*C.OPENING_COL, 255), (sx, sy - 2), (sx, sy + 2), 1)
+
+    def _draw_bolt(self, surf, b):
+        col = ecol(b.elements[0])
+        x, y = int(b.x), int(b.y - 8)
+        r = int(max(2, b.radius))
         glow = pygame.Surface((r * 6, r * 6), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (*col, 70), (r * 3, r * 3), r * 3)
+        pygame.draw.circle(glow, (*(C.HOSTILE if b.hostile else col), 70), (r * 3, r * 3), r * 3)
         surf.blit(glow, (x - r * 3, y - r * 3))
         pygame.draw.circle(surf, col, (x, y), r)
         pygame.draw.circle(surf, shade(col, 1.4), (x, y), max(1, r // 2))
-        pygame.draw.circle(surf, C.HOSTILE if pr.hostile else C.FRIENDLY, (x, y), r + 1, 1)
-        if len(pr.elements) > 1:
-            pygame.draw.circle(surf, ecol(pr.elements[1]), (x, y), r + 3, 1)
+        outline = C.PAPER_COL if b.reflected else (C.HOSTILE if b.hostile else C.FRIENDLY)
+        pygame.draw.circle(surf, outline, (x, y), r + 1, 1)
+        if len(b.elements) > 1:
+            pygame.draw.circle(surf, ecol(b.elements[1]), (x, y), r + 3, 1)
 
-    def _draw_arc(self, fx, m):
-        col = ecol(m.elements[0])
-        frac = max(0.0, m.life / m.max_life)
-        alpha = int((110 if m.secondary else 160) * (0.4 + 0.6 * frac))
-        pts = [(m.x, m.y - 8)]
-        steps = 10
-        for k in range(steps + 1):
-            a = m.angle - m.half_angle + 2 * m.half_angle * k / steps
-            pts.append((m.x + math.cos(a) * m.reach, m.y - 8 + math.sin(a) * m.reach))
+    def _draw_strike(self, fx, s):
+        col = C.HOSTILE if s.hostile else ecol(s.elements[0])
+        frac = max(0.0, s.life / max(0.01, s.max_life))
+        alpha = int((100 if s.secondary else 160) * (0.4 + 0.6 * frac))
+        oy = -8
+        if s.shape == "ring":
+            pygame.draw.circle(fx, (*col, alpha // 2), (int(s.x), int(s.y)), int(s.reach))
+            pygame.draw.circle(fx, (*(C.HOSTILE if s.hostile else C.FRIENDLY), 220),
+                               (int(s.x), int(s.y)), int(s.reach), 2)
+            return
+        pts = [(s.x, s.y + oy)]
+        for k in range(11):
+            a = s.angle - s.half_angle + 2 * s.half_angle * k / 10
+            pts.append((s.x + math.cos(a) * s.reach, s.y + oy + math.sin(a) * s.reach))
         pygame.draw.polygon(fx, (*col, alpha), pts)
-        pygame.draw.lines(fx, (*C.FRIENDLY, 200), False, pts[1:], 1)
-        if len(m.elements) > 1:
-            inner = [(m.x + (px - m.x) * 0.7, m.y - 8 + (py - m.y + 8) * 0.7) for px, py in pts[1:]]
-            pygame.draw.lines(fx, (*ecol(m.elements[1]), 230), False, inner, 2)
+        pygame.draw.lines(fx, (*(C.HOSTILE if s.hostile else C.FRIENDLY), 210), False, pts[1:], 1)
+        if len(s.elements) > 1:
+            inner = [(s.x + (px - s.x) * 0.7, s.y + oy + (py - s.y - oy) * 0.7) for px, py in pts[1:]]
+            pygame.draw.lines(fx, (*ecol(s.elements[1]), 230), False, inner, 2)
 
-    # =================================================================== HUD
-    def _draw_hud(self, run: Run):
-        b, p = run.build, run.player
-        pygame.draw.rect(self.s, C.WALL_DARK, (0, 0, C.LOGICAL_W, C.HUD_H))
-        pygame.draw.line(self.s, C.WALL_TOP, (0, C.HUD_H - 1), (C.LOGICAL_W, C.HUD_H - 1))
-        # HP
-        self.text("HP", (6, 4), self.font_s, C.TEXT)
-        self.bar(26, 5, 110, 9, p.hp / b.max_hp, C.HP_COL)
-        self.text(f"{max(0, p.hp):.0f}/{b.max_hp}", (140, 4), self.font_s, C.TEXT)
-        self.text(f"Room {run.room_index + 1}/{run.total_rooms}", (6, 17), self.font_s, C.GOLD)
-        # dash readiness
-        dash_frac = 1 - p.dash_cd / max(0.01, C.DASH_COOLDOWN * b.mods.dash_cooldown)
-        self.text("Dash", (74, 17), self.font_s, C.TEXT if p.dash_cd <= 0 else C.TEXT_DIM)
-        self.bar(104, 20, 32, 5, dash_frac, C.TEXT)
-        # favor / essence
-        info = BLESSING_INFO[b.allegiance]
-        mid = 200
-        self.glyph(info["element"], mid + 6, 15, 6)
-        if b.blessed:
-            label = f"{info['god']} Favor" + ("  EVOLVED" if b.evolved else "")
-            col = C.GOLD
-        else:
-            label = "Dungeon Essence" + ("  CLAIMED" if b.forbidden_taken else
-                                         "  READY" if b.forbidden_pending else "")
-            col = C.UNBLESSED_COL
-        self.text(label, (mid + 16, 3), self.font_s, col)
-        self.bar(mid + 16, 17, 150, 7, b.progress, col)
-        # slots
-        size, gap = 26, 4
-        x0 = C.LOGICAL_W - 3 * (size + gap) - 4
-        for i, slot in enumerate(b.slots):
-            x = x0 + i * (size + gap)
-            y = 3
-            ab = slot.ability
-            pygame.draw.rect(self.s, (28, 32, 44), (x, y, size, size))
-            if len(ab.elements) > 1:
-                self.glyph(ab.elements[0], x + 11, y + 13, 6)
-                self.glyph(ab.elements[1], x + 19, y + 18, 4)
+    def _draw_wards(self, fx, p):
+        cx, cy = int(p.x), int(p.y - 9)
+        for i, w in enumerate(p.wards):
+            r = 15 + 5 * i
+            col = ecol(w.affinity)
+            blink = w.life > 0.3 or int(w.life * 20) % 2
+            pygame.draw.circle(fx, (*col, 55 if blink else 20), (cx, cy), r)
+            frac = w.durability / max(1.0, w.max_durability)
+            rect = (cx - r, cy - r, r * 2, r * 2)
+            pygame.draw.arc(fx, (*col, 240), rect, math.pi / 2, math.pi / 2 + math.tau * frac, 2)
+            pygame.draw.circle(fx, (*C.FRIENDLY, 90), (cx, cy), r, 1)
+            if w.parry > 0:
+                pygame.draw.circle(fx, (255, 255, 255, 230), (cx, cy), r + 2, 2)
+
+    def _draw_particles(self, fx):
+        for pt in self.particles:
+            f = max(0.0, pt["life"] / pt["max"])
+            col = pt.get("color", C.TEXT)
+            k = pt["kind"]
+            a = int(255 * f)
+            if k in ("ring", "crack", "puff"):
+                r = int(pt["size"] * (1.4 - 0.8 * f))
+                if k == "puff":
+                    pygame.draw.circle(fx, (*col[:3], int(a * 0.4)), (int(pt["x"]), int(pt["y"])), max(1, r))
+                else:
+                    pygame.draw.circle(fx, (*col[:3], a), (int(pt["x"]), int(pt["y"])), max(1, r), 2)
+                if k == "crack":
+                    for j in range(5):
+                        ang = j * math.tau / 5
+                        pygame.draw.line(fx, (*col[:3], a), (pt["x"], pt["y"]),
+                                         (pt["x"] + math.cos(ang) * r, pt["y"] + math.sin(ang) * r), 1)
+            elif k == "shard":
+                pygame.draw.rect(fx, (*col[:3], a), (pt["x"], pt["y"], 2, 2))
+            elif k == "star":
+                s = 2
+                pygame.draw.line(fx, (*col[:3], a), (pt["x"] - s, pt["y"]), (pt["x"] + s, pt["y"]))
+                pygame.draw.line(fx, (*col[:3], a), (pt["x"], pt["y"] - s), (pt["x"], pt["y"] + s))
+            elif k == "glyph":
+                pass   # drawn natively in labels
             else:
-                self.glyph(ab.primary, x + size / 2, y + 13, 7)
-            self.text(FORM_LETTER[ab.form], (x + 2, y + size - 10), self.font_xs, C.TEXT)
-            if slot.cooldown_left > 0:
-                h = int(size * slot.cooldown_fraction)
-                cov = pygame.Surface((size, h), pygame.SRCALPHA)
-                cov.fill((0, 0, 0, 160))
-                self.s.blit(cov, (x, y + size - h))
-                self.text(f"{slot.cooldown_left:.1f}", (x + size / 2, y + size / 2), self.font_xs,
-                          C.TEXT, center=True)
-            border = C.GOLD if slot.enhanced else C.WALL_TOP
-            pygame.draw.rect(self.s, border, (x, y, size, size), 2 if slot.enhanced else 1)
-            self.text(SLOT_KEYS[i], (x + size - 1, y + 1), self.font_xs, C.TEXT_DIM, right=True)
-        donors = sorted(b.slots[C.ENHANCED_SLOT].fusion_donors)
-        if donors:
-            self.text("+" + "+".join(str(d + 1) for d in donors), (x0 - 4, 10), self.font_s,
-                      C.GOLD, right=True)
-        # bottom wall: slot names for readability
-        names = []
-        for i, slot in enumerate(b.slots):
-            tag = f"{SLOT_KEYS[i]}: {slot.ability.name}"
-            if slot.enhanced:
-                tag += " (enhanced"
-                tag += ", fused " + "+".join(str(d + 1) for d in donors) if donors else ""
-                tag += ")"
-            names.append(tag)
-        self.text("   |   ".join(names) + "   |   SPACE: dash   ESC: pause",
-                  (C.LOGICAL_W / 2, C.LOGICAL_H - 8), self.font_xs, C.TEXT, center=True)
-        # guardian bar
-        for e in run.enemies:
-            if e.guardian and e.spawn_timer <= 0:
-                self.text(f"{e.name} — {e.affinity.value}", (C.LOGICAL_W / 2, 40), self.font_s,
-                          ecol(e.affinity), center=True)
-                self.bar(C.LOGICAL_W / 2 - 120, 48, 240, 6, e.hp / e.max_hp, C.HP_COL)
+                pygame.draw.circle(fx, (*col[:3], a), (int(pt["x"]), int(pt["y"])), 1)
 
-    def _draw_banners(self, run: Run):
-        y = 74
-        for text, life, col in run.banners[-3:]:
-            a = min(1.0, life * 2)
-            c = tuple(int(v * a + 20 * (1 - a)) for v in col[:3])
-            self.text(text, (C.LOGICAL_W / 2, y), self.font_m, c, center=True)
-            y += 20
-
-    def _draw_debug(self, run: Run):
+    def _draw_debug(self, surf, w):
         ov = pygame.Surface((C.LOGICAL_W, C.LOGICAL_H), pygame.SRCALPHA)
-        for r in run.solids:
+        for r in w.solids:
             pygame.draw.rect(ov, (255, 0, 255, 200), (r.x, r.y, r.w, r.h), 1)
-        p = run.player
+        p = w.player
         pygame.draw.circle(ov, (80, 255, 120, 230), (int(p.x), int(p.y)), int(p.collider), 1)
         pygame.draw.circle(ov, (255, 230, 60, 230), (int(p.x), int(p.y)), int(p.hurt), 1)
-        for e in run.enemies:
+        for e in w.enemies:
             pygame.draw.circle(ov, (80, 255, 120, 230), (int(e.x), int(e.y)), int(e.collider), 1)
             pygame.draw.circle(ov, (255, 230, 60, 230), (int(e.x), int(e.y)), int(e.hurt), 1)
-        for m in run.melees:
-            pygame.draw.circle(ov, (60, 220, 255, 200), (int(m.x), int(m.y)), int(m.reach), 1)
-            for s in (-1, 1):
-                a = m.angle + s * m.half_angle
-                pygame.draw.line(ov, (60, 220, 255, 200), (m.x, m.y),
-                                 (m.x + math.cos(a) * m.reach, m.y + math.sin(a) * m.reach))
-        for pr in run.projectiles:
-            col = (255, 60, 60, 230) if pr.hostile else (60, 220, 255, 230)
-            pygame.draw.circle(ov, col, (int(pr.x), int(pr.y)), int(max(1, pr.radius)), 1)
-        for bl in run.blasts:
-            col = (255, 60, 60, 230) if bl.hostile else (60, 220, 255, 230)
-            pygame.draw.circle(ov, col, (int(bl.x), int(bl.y)), int(bl.radius), 1)
-        if p.shield:
-            pygame.draw.circle(ov, (60, 220, 255, 230), (int(p.x), int(p.y)), int(C.DEFENSE["radius"]), 1)
-        self.s.blit(ov, (0, 0))
-        lines = [f"F3 debug  seed {run.seed}  phase {run.phase}",
-                 f"enemies {len(run.enemies)} proj {len(run.projectiles)} t {run.time:.1f}s",
-                 "green collider  yellow hurtbox  cyan friendly  red hostile  magenta solid"]
-        for k, ln in enumerate(lines):
-            self.text(ln, (20, 300 + k * 12), self.font_xs, C.TEXT)
+        for s in w.strikes:
+            col = (255, 60, 60, 220) if s.hostile else (60, 220, 255, 220)
+            pygame.draw.circle(ov, col, (int(s.x), int(s.y)), int(s.reach), 1)
+            if s.shape != "ring":
+                for sg in (-1, 1):
+                    a = s.angle + sg * s.half_angle
+                    pygame.draw.line(ov, col, (s.x, s.y), (s.x + math.cos(a) * s.reach,
+                                                           s.y + math.sin(a) * s.reach))
+        for b in w.bolts:
+            col = (255, 60, 60, 230) if b.hostile else (60, 220, 255, 230)
+            pygame.draw.circle(ov, col, (int(b.x), int(b.y)), max(1, int(b.radius)), 1)
+        for g in w.glyphs:
+            col = (255, 60, 60, 230) if g.hostile else (60, 220, 255, 230)
+            pygame.draw.circle(ov, col, (int(g.x), int(g.y)), int(g.radius), 1)
+        for f in w.fields:
+            col = (255, 60, 60, 230) if f.hostile else (60, 220, 255, 230)
+            if f.kind == "line":
+                pygame.draw.line(ov, col, (f.x0, f.y0), (f.x1, f.y1), 1)
+            else:
+                pygame.draw.circle(ov, col, (int(f.x0), int(f.y0)), int(f.radius), 1)
+        surf.blit(ov, (0, 0))
 
-    # ================================================================= cards
-    def card(self, rect, title, body, hot=False, accent=C.GOLD, header="", key=""):
-        rect = pygame.Rect(rect)
-        pygame.draw.rect(self.s, (40, 47, 62) if hot else (30, 35, 47), rect, border_radius=4)
-        pygame.draw.rect(self.s, accent if hot else C.WALL_COL, rect, 2 if hot else 1, border_radius=4)
-        y = rect.y + 8
-        if header:
-            self.text(header, (rect.centerx, y + 4), self.font_xs, accent, center=True)
-            y += 12
-        for ln in wrap(self.font_m, title, rect.w - 14):
-            self.text(ln, (rect.centerx, y + 7), self.font_m, C.TEXT, center=True)
-            y += 16
-        y += 4
-        for ln in wrap(self.font_s, body, rect.w - 14):
-            self.text(ln, (rect.x + 8, y), self.font_s, C.TEXT_DIM)
-            y += 13
-        if key:
-            self.text(key, (rect.centerx, rect.bottom - 10), self.font_s, accent, center=True)
-        return y
+    # ------------------------------------------------------------ native labels
+    def draw_world_labels(self, ui: UI, run, target=None) -> None:
+        d = ui.d
+        w = run.world
+        for e in w.enemies:
+            if e.spawn_timer > 0 or e.hp <= 0:
+                continue
+            top = e.data.get("_top", e.y - 24)
+            sx, sy = d.world_to_screen(e.x, top - 7)
+            status = "OPEN" if e.opening > 0 else ("GUARD" if e.guard > 0 else e.status)
+            if status:
+                ui.text_at(status, sx, sy, 6.5, STATUS_COLORS.get(status, C.TEXT))
+        for pk in w.pickups:
+            if pk.kind in ("fragment", "relic") and pk.label:
+                sx, sy = d.world_to_screen(pk.x, pk.y - 26)
+                ui.text_at(pk.label, sx, sy, 6.5,
+                           C.UNBLESSED_COL if pk.kind != "gold" else C.GOLD)
+        for st in w.stations:
+            sx, sy = d.world_to_screen(st.x, st.y + 12)
+            ui.text_at(st.label, sx, sy, 7, C.GOLD)
+        for m in w.markers:
+            if m.get("label"):
+                sx, sy = d.world_to_screen(m.get("x", 0), m.get("y", 0) - m.get("r", 6) - 6)
+                el = m.get("element")
+                ui.text_at(m["label"], sx, sy, 6, ecol(el) if el is not None else C.GOLD)
+        for pt in self.particles:
+            if pt["kind"] == "glyph":
+                sx, sy = d.world_to_screen(pt["x"], pt["y"])
+                draw_glyph(ui.s, pt.get("element"), sx, sy, 4 * d.scale)
+                el = pt.get("element")
+                ui.text_at(f"use {el.value}" if el is not None else "", sx, sy + 9 * d.scale, 6,
+                           ecol(el))
+        for pu in w.popups:
+            sx, sy = d.world_to_screen(pu.x, pu.y)
+            ui.text_at(pu.text, sx, sy, 9 if pu.big else 7, pu.color)
+        if self.vignette > 0:
+            ov = pygame.Surface(ui.s.get_size(), pygame.SRCALPHA)
+            a = int(150 * self.vignette)
+            wpx = max(6, int(10 * d.scale))
+            rect = d.ui_rect(0, 0, C.LOGICAL_W, C.LOGICAL_H)
+            for k in range(4):
+                pygame.draw.rect(ov, (200, 40, 40, a // (k + 1)), rect.inflate(-k * wpx, -k * wpx), wpx)
+            ui.s.blit(ov, (0, 0))
+        if self.debug:
+            p = w.player
+            ui.text(f"F3 debug  seed {run.seed}  phase {run.phase}  t {run.time:.1f}s  "
+                    f"enemies {len(w.enemies)}  bolts {len(w.bolts)}", 20, 300, 6.5)
+            ui.text("green collider  yellow hurtbox  cyan friendly  red hostile  magenta solid",
+                    20, 309, 6.5, C.TEXT_DIM)
+            a = p.action
+            if a is not None:
+                ui.text(f"action slot {a.slot + 1} stage {a.stage_index + 1} {a.phase} "
+                        f"t={a.t:.2f} chain {p.chain.count} win {p.chain.window:.2f}", 20, 318, 6.5)
+
+
+__all__ = ["WorldRenderer", "Form"]

@@ -1,387 +1,418 @@
-"""Simulation tests: movement, collisions, hitboxes, abilities, fusion, enemies,
-room transitions, defeat / restart and full scripted runs."""
+"""Core simulation: movement, rejection penalties, openings, chains/buffering,
+fusion attribution, wards, enemies-to-player pipeline. Uses the 'dummy'
+training enemy so results do not depend on enemy AI tuning."""
 import math
+import random
 
 import pytest
 
 from prototype import config as C
-from prototype.rules import (ALLEGIANCES, DEFAULT_LOADOUTS, Ability, Allegiance, Element, Form,
-                             Reward)
-from prototype.world import Enemy, InputState, Run
+from prototype.rules import Build, Covenant, Element, Form, Item, default_loadout, reject_penalty
+from prototype.world import InputState, World, make_layout
 
 ROCK, PAPER, SCISSORS = Element.ROCK, Element.PAPER, Element.SCISSORS
 DT = C.SIM_DT
 
 
-def new_run(alleg=Allegiance.UNBLESSED, abilities=None, seed=7):
-    return Run(alleg, abilities or DEFAULT_LOADOUTS[alleg], seed=seed)
+def make_world(cov=Covenant.UNBLESSED, items=None, seed=3):
+    b = Build.new(cov, items or default_loadout(cov))
+    w = World(b, random.Random(seed), make_layout(random.Random(seed), 0, "hub"))
+    w.player.x, w.player.y = 200, 190
+    return w
 
 
-def step(run, seconds, inp=None):
-    inp = inp or InputState()
-    for _ in range(int(round(seconds / DT))):
-        run.update(DT, inp)
-
-
-def clear_room(run):
-    for _ in range(20000):
-        if run.phase != "combat":
-            return
-        run.debug_clear_enemies()
-        run.update(DT, InputState())
-    raise AssertionError("room never cleared")
-
-
-def walk_through_door(run):
-    d = run.room.door
-    run.player.x, run.player.y = d.x - 20, d.y + d.h / 2
-    start = run.room_index
-    for _ in range(600):
-        run.update(DT, InputState(move=(1.0, 0.0)))
-        if run.room_index != start:
-            return
-    raise AssertionError("door did not lead anywhere")
-
-
-def place_dummy(run, aff, x, y, hp=500.0):
-    """A stationary, already-materialised enemy for hit tests."""
-    st = dict(C.ENEMY_STATS[aff.value])
-    e = Enemy(x, y, st["collider"], st["hurt"], affinity=aff, hp=hp, max_hp=hp, speed=0,
-              stats=st, spawn_timer=0, attack_cd=999)
-    e.state = "chase"
-    st["attack_range"] = -1          # never attacks
-    run.enemies.append(e)
+def dummy(w, aff, dx=22, dy=0, hp=500):
+    e = w.spawn_enemy("dummy", aff, w.player.x + dx, w.player.y + dy)
+    e.spawn_timer = 0
+    e.hp = e.max_hp = hp
     return e
 
 
-def open_arena(run):
-    """Empty, pillar-free room that stays in combat (waves held back)."""
-    run.room.pillars.clear()
-    run.enemies.clear()
-    run.wave = 0
-    run.wave_delay = 1e9
+def step(w, seconds, inp=None, aim=None):
+    for _ in range(int(round(seconds / DT))):
+        w.update(DT, inp or InputState(aim=aim or w.player.aim))
 
 
-# ----------------------------------------------------------- movement
+def press(w, slot, aim):
+    p = [False, False, False]
+    p[slot] = True
+    w.update(DT, InputState(aim=aim, press=tuple(p)))
+
+
+def kinds(w):
+    return [ev.kind for ev in w.events]
+
+
+# ------------------------------------------------------------------ movement (kept)
 def test_diagonal_movement_is_normalised():
-    run = new_run()
-    open_arena(run)
-    run.player.x, run.player.y = 200, 120
-    step(run, 0.5, InputState(move=(1.0, 1.0)))
-    moved = math.hypot(run.player.x - 200, run.player.y - 120)
-    assert moved == pytest.approx(C.PLAYER_SPEED * 0.5, rel=0.03)
+    w = make_world()
+    step(w, 0.5, InputState(move=(1.0, 1.0)))
+    assert math.hypot(w.player.x - 200, w.player.y - 190) == pytest.approx(
+        C.PLAYER_SPEED * 0.5, rel=0.03)
 
 
 def test_walls_block_movement():
-    run = new_run()
-    open_arena(run)
-    step(run, 2.0, InputState(move=(-1.0, -1.0)))
-    p = run.player
-    assert p.x >= C.WALL + p.collider - 0.01
-    assert p.y >= C.HUD_H + p.collider - 0.01
+    w = make_world()
+    step(w, 3.0, InputState(move=(-1.0, -1.0)))
+    assert w.player.x >= C.WALL + w.player.collider - 0.01
+    assert w.player.y >= C.HUD_H + w.player.collider - 0.01
 
 
-def test_dash_is_fast_and_has_cooldown():
-    run = new_run()
-    open_arena(run)
-    run.player.x, run.player.y = 150, 190
-    run.update(DT, InputState(move=(1.0, 0.0), dash=True))
-    step(run, C.DASH_TIME, InputState(move=(1.0, 0.0)))
-    dashed = run.player.x - 150
-    assert dashed > C.PLAYER_SPEED * C.DASH_TIME * 2
-    assert run.player.dash_cd > 0
-    x = run.player.x
-    run.update(DT, InputState(dash=True))           # on cooldown: no dash
-    assert run.player.dash_time <= 0 and run.player.x == pytest.approx(x)
+def test_dash_fast_with_cooldown_and_iframes():
+    w = make_world()
+    w.update(DT, InputState(move=(1.0, 0.0), dash=True))
+    assert w.player.iframes > 0
+    step(w, C.DASH_TIME, InputState(move=(1.0, 0.0)))
+    assert w.player.x - 200 > C.PLAYER_SPEED * C.DASH_TIME * 2
+    assert w.player.dash_cd > 0
+    assert w.hit_player(30, (ROCK,)) in ("dodged", "ignored") or w.player.iframes <= 0
 
 
-def test_collider_and_hurtbox_are_independent():
-    run = new_run()
-    assert run.player.collider != run.player.hurt
-    e = run.spawn_enemy(ROCK)
-    assert e.collider != e.hurt
+def test_collider_and_hurtbox_independent():
+    w = make_world()
+    e = dummy(w, ROCK)
+    assert w.player.collider != w.player.hurt and e.collider != e.hurt
 
 
-# ----------------------------------------------------------- spawning
-def test_spawns_are_safe_and_telegraphed():
-    for seed in range(15):
-        run = new_run(seed=seed)
-        hp = run.player.hp
-        step(run, 0.5)                              # first wave spawns
-        assert run.enemies
-        for e in run.enemies:
-            d = math.hypot(e.x - run.player.x, e.y - run.player.y)
-            assert d >= C.SPAWN_MIN_DIST - 1e-6
-            assert not e.active                     # still materialising
-        step(run, C.ENEMY_SPAWN_TIME * 0.9)
-        assert run.player.hp == hp                  # nothing can hurt during spawn
-
-
-def test_no_contact_damage_from_overlap():
-    run = new_run()
-    open_arena(run)
-    e = place_dummy(run, ROCK, run.player.x, run.player.y)
-    hp = run.player.hp
-    step(run, 0.5)
-    assert run.player.hp == hp
-    assert math.hypot(e.x - run.player.x, e.y - run.player.y) >= e.collider + run.player.collider - 0.5
-
-
-# ----------------------------------------------------------- abilities
-def test_melee_hits_each_target_once_per_activation():
-    run = new_run(Allegiance.SCISSORS)               # slot 0 = Scissor Blade
-    open_arena(run)
-    p = run.player
-    e = place_dummy(run, PAPER, p.x + 20, p.y)
-    run.update(DT, InputState(aim=(e.x, e.y), fire=(True, False, False)))
-    step(run, 0.3, InputState(aim=(e.x, e.y)))
-    expected = run.build.slot_power(0) * 2           # Scissors crits Paper
-    assert e.max_hp - e.hp == pytest.approx(expected)
-
-
-def test_immune_target_takes_no_damage_and_shows_feedback():
-    run = new_run()                                  # slot 0 = Rock Fists
-    open_arena(run)
-    p = run.player
-    e = place_dummy(run, PAPER, p.x + 20, p.y)
-    run.update(DT, InputState(aim=(e.x, e.y), fire=(True, False, False)))
-    step(run, 0.2, InputState(aim=(e.x, e.y)))
+# ------------------------------------------------------------------ rejection
+def test_rejection_penalty_applied_once_per_activation():
+    w = make_world()                               # slot 0 Rock Fists
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.8, aim=(e.x, e.y))
     assert e.hp == e.max_hp
-    assert run.stats["immune_hits"] == 1
-    assert any(pu.text == "IMMUNE" for pu in run.popups)
+    assert kinds(w).count("rejected") == 1 and kinds(w).count("penalty") == 1
+    slot = w.build.slots[0]
+    assert slot.penalty_flash > 0
+    # remaining cooldown = base - elapsed + bounded penalty
+    assert slot.cooldown_left > 0
+    assert w.stats["penalties"] == 1
 
 
-def test_projectile_damage_and_wall_stop():
-    run = new_run()                                  # slot 1 = Arcane Slash (ranged Scissors)
-    open_arena(run)
-    p = run.player
-    e = place_dummy(run, PAPER, p.x + 120, p.y)
-    run.update(DT, InputState(aim=(e.x, e.y), fire=(False, True, False)))
-    step(run, 1.0, InputState(aim=(e.x, e.y)))
-    assert e.max_hp - e.hp == pytest.approx(run.build.slot_power(1) * 2)
-    assert not run.projectiles
+def test_rejection_does_not_lock_movement_dash_or_other_slots():
+    w = make_world()
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.7, aim=(e.x, e.y))
+    assert not w.build.slots[0].ready
+    x0 = w.player.x
+    w.update(DT, InputState(move=(0.0, 1.0), dash=True))
+    assert w.player.dash_time > 0                  # dash still works
+    step(w, 0.3, InputState(move=(0.0, 1.0)))
+    assert w.player.y != 190 or w.player.x != x0
+    assert w.can_start(1)                          # another slot is still usable
 
 
-def test_shield_blocks_by_matrix_and_favor_is_capped():
-    run = new_run(Allegiance.ROCK)                   # slot 2 = Stone Shield (enhanced)
-    open_arena(run)
-    run.update(DT, InputState(fire=(False, False, True)))
-    s = run.player.shield
-    assert s is not None and s.affinity is ROCK
-    hp = run.player.hp
-    assert run.hit_player(30, (SCISSORS,)) == "blocked"   # rock shield immune to scissors
-    assert s.durability == s.max_durability and run.player.hp == hp
-    run.hit_player(10, (ROCK,))
-    run.hit_player(10, (ROCK,))
-    favor_after_cap = run.build.favor
-    assert favor_after_cap == pytest.approx(C.FAVOR["block"] * C.FAVOR_BLOCKS_PER_SHIELD)
-    run.hit_player(5, (ROCK,))
-    assert run.build.favor == favor_after_cap        # no farming one shield
+def test_one_rejected_target_among_damaged_targets_gives_no_penalty():
+    """Multi-target activation: if any target is damaged there is no penalty."""
+    items = [Item.base(Form.MELEE, ROCK), Item.base(Form.RANGED, SCISSORS),
+             Item.base(Form.RANGED, PAPER)]
+    w = make_world(items=items)
+    w.build.slots[0].item = Item("melee_rock", (ROCK,))
+    paper = dummy(w, PAPER, 20, -6)
+    rock = dummy(w, ROCK, 20, 6)
+    press(w, 0, (w.player.x + 20, w.player.y))
+    step(w, 0.8)
+    assert paper.hp == paper.max_hp and rock.hp < rock.max_hp
+    assert "rejected" in kinds(w) and "penalty" not in kinds(w)
 
 
-def test_dash_iframes_dodge_and_credit_once():
-    run = new_run(Allegiance.SCISSORS)
-    open_arena(run)
-    run.update(DT, InputState(move=(1.0, 0.0), dash=True))
-    hp = run.player.hp
-    assert run.hit_player(20, (ROCK,)) == "dodged"
-    assert run.hit_player(20, (ROCK,)) == "dodged"
-    assert run.player.hp == hp
-    assert run.stats["dodges"] == 1
-    assert run.build.favor == C.FAVOR["dodge"]
+def test_mixed_element_ability_partially_working_is_not_penalised():
+    w = make_world()
+    w.build.slots[0].item = Item("melee_rock", (ROCK, SCISSORS))
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.8, aim=(e.x, e.y))
+    assert e.hp < e.max_hp and "penalty" not in kinds(w) and "rejected" not in kinds(w)
 
 
-# ----------------------------------------------------------- fusion
-def _fusion_run(primary: Ability, donor0: Ability, donor1: Ability, donors=(0,)):
-    run = new_run(Allegiance.UNBLESSED)
-    for slot, ab in zip(run.build.slots, (donor0, donor1, primary)):
-        slot.ability = ab                            # mechanics test: bypass loadout rules
-    open_arena(run)
-    for d in donors:
-        assert run.build.slots[2].fusion_donors.add(d) is None
-    return run
+def test_delayed_glyph_rejection_penalises_after_it_fires():
+    w = make_world()                               # slot 2 Paper Spell (glyph), enhanced
+    e = dummy(w, SCISSORS, 60, 0)                  # Scissors rejects Paper
+    press(w, 2, (e.x, e.y))
+    step(w, 0.25, aim=(e.x, e.y))
+    assert "penalty" not in kinds(w)               # glyph has not fired yet
+    step(w, 0.8, aim=(e.x, e.y))
+    assert kinds(w).count("rejected") == 1 and kinds(w).count("penalty") == 1
 
 
-def test_enhanced_defense_plus_melee_counter_triggers_once():
-    run = _fusion_run(Ability.of(Form.DEFENSE, ROCK), Ability.of(Form.MELEE, PAPER),
-                      Ability.of(Form.RANGED, SCISSORS))
-    p = run.player
-    e = place_dummy(run, ROCK, p.x + 25, p.y)
-    run.update(DT, InputState(fire=(False, False, True)))
-    assert run.player.shield.counters
-    run.hit_player(10, (ROCK,))
-    run.hit_player(10, (ROCK,))
-    run.hit_player(10, (ROCK,))
-    assert len(run.blasts) == 1                      # one counter per activation
-    step(run, 0.1)
-    donor_power = run.build.donor_power(0)
-    assert e.max_hp - e.hp == pytest.approx(donor_power * 2)   # Paper counter crits Rock
-    assert run.build.slots[0].ready                  # donor cooldown not consumed
+def test_penalty_amount_is_bounded_and_matches_rule():
+    w = make_world()
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    ev = None
+    for _ in range(200):
+        w.update(DT, InputState(aim=(e.x, e.y)))
+        ev = next((x for x in w.events if x.kind == "penalty"), None)
+        if ev:
+            break
+    assert ev is not None and ev["seconds"] == pytest.approx(reject_penalty(w.build.slots[0]))
 
 
-def test_fusion_does_not_recurse_or_consume_donor_cooldown():
-    run = _fusion_run(Ability.of(Form.RANGED, PAPER), Ability.of(Form.RANGED, ROCK),
-                      Ability.of(Form.MELEE, SCISSORS), donors=(0, 1))
-    run.update(DT, InputState(aim=(600, 190), fire=(False, False, True)))
-    assert len(run.projectiles) == 2                 # primary + one secondary orb
-    assert len(run.melees) == 1                      # secondary slash from slot 2 donor
-    assert sum(pr.secondary for pr in run.projectiles) == 1
-    assert run.build.slots[0].ready and run.build.slots[1].ready
-    step(run, 2.0, InputState(aim=(600, 190)))       # nothing else spawns by itself
-    assert not run.projectiles and not run.melees
+# ------------------------------------------------------------------ openings
+def test_opening_lets_wrong_element_break_through_at_contact_time():
+    w = make_world()
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.12, aim=(e.x, e.y))                  # still in windup
+    e.opening = 0.5                                # window opens before contact
+    step(w, 0.4, aim=(e.x, e.y))
+    st = w.build.slots[0].item.stage(0)
+    assert e.max_hp - e.hp == pytest.approx(st["power"] * C.OPENING_RATIO)
+    assert "rejected" not in kinds(w) and "penalty" not in kinds(w)
+    assert w.stats["openings"] == 1
 
 
-@pytest.mark.parametrize("primary", [Form.MELEE, Form.RANGED, Form.DEFENSE])
-@pytest.mark.parametrize("donor", [Form.MELEE, Form.RANGED, Form.DEFENSE])
-def test_all_nine_fusion_pairs_have_defined_behaviour(primary, donor):
-    other = Ability.of(Form.RANGED if donor is not Form.RANGED else Form.MELEE, SCISSORS)
-    run = _fusion_run(Ability.of(primary, ROCK), Ability.of(donor, PAPER), other)
-    run.update(DT, InputState(aim=(600, 190), fire=(False, False, True)))
-    secondaries = ([m for m in run.melees if m.secondary] +
-                   [pr for pr in run.projectiles if pr.secondary])
-    shield = run.player.shield
-    if primary is Form.DEFENSE and donor is Form.MELEE:
-        assert shield.counters
-    elif primary is Form.DEFENSE and donor is Form.DEFENSE:
-        assert shield.max_durability > run.build.slot_power(2)
-    elif donor is Form.DEFENSE:
-        assert shield is not None and shield.secondary
-    else:
-        assert len(secondaries) == 1
-    assert run.stats["fusion_procs"] == 1
+def test_opening_that_closed_before_contact_does_not_apply():
+    w = make_world()
+    e = dummy(w, PAPER)
+    e.opening = 0.05
+    press(w, 0, (e.x, e.y))
+    step(w, 0.6, aim=(e.x, e.y))
+    assert e.hp == e.max_hp and "rejected" in kinds(w)
 
 
-# ----------------------------------------------------------- enemies
-@pytest.mark.parametrize("aff", [ROCK, PAPER, SCISSORS])
-def test_enemy_attacks_are_telegraphed(aff):
-    run = new_run()
-    open_arena(run)
-    p = run.player
-    p.x, p.y = 300, 190
-    e = run.spawn_enemy(aff)
-    e.spawn_timer = 0
-    e.x, e.y = p.x + 40, p.y
-    e.attack_cd = 0
-    hp = p.hp
-    run.update(DT, InputState(aim=(e.x, e.y)))
-    assert e.state == "windup"
-    step(run, e.stats["windup"] * 0.9, InputState(aim=(e.x, e.y)))
-    assert p.hp == hp                                # no damage before the telegraph ends
-    step(run, 1.2)
-    assert p.hp < hp
+def test_guard_is_checked_before_openings_and_is_not_rejection():
+    w = make_world()
+    e = dummy(w, PAPER)
+    e.opening = 2.0
+
+    class Guarding:
+        def incoming(self, world, enemy, hit):
+            return "guard"
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+    e.ai = Guarding()
+    press(w, 0, (e.x, e.y))
+    step(w, 0.8, aim=(e.x, e.y))
+    assert e.hp == e.max_hp
+    assert "guarded" in kinds(w) and "rejected" not in kinds(w) and "penalty" not in kinds(w)
 
 
-def test_guardian_shifts_affinity_and_stays_damageable():
-    run = new_run(Allegiance.ROCK)
-    for _ in range(run.total_rooms - 1):
-        clear_room(run)
-        run.skip_reward()
-        if run.phase == "forbidden":
-            run.skip_reward()
-        walk_through_door(run)
-    assert run.room_is_guardian
-    step(run, 0.5)
-    g = next(e for e in run.enemies if e.guardian)
-    g.attack_cd = 999
-    seen = {g.affinity}
-    g.spawn_timer = 0
-    run.player.hp = 10_000                           # observation only
-    for _ in range(4):
-        g.shift_timer = 0.01
-        g.next_affinity = None
-        g.state, g.attack_cd = "recover", 999
-        step(run, 0.05)
-        seen.add(g.affinity)
-    assert len(seen) >= 2
-    from prototype.rules import can_damage
-    for aff in Element:
-        assert can_damage(run.build.abilities, aff)
+# ------------------------------------------------------------------ chains / buffering
+def test_input_buffer_starts_action_when_allowed_and_expires():
+    w = make_world(Covenant.SYTH)                  # slot 0 Scissor Blade (3 stages)
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    assert w.player.action.stage_index == 0
+    press(w, 0, (e.x, e.y))                        # pressed during windup -> buffered
+    assert w.player.buffer is not None
+    step(w, 0.5, aim=(e.x, e.y))
+    assert w.stats["max_chain"] >= 2               # buffered follow-up executed
+    w2 = make_world(Covenant.SYTH)
+    w2.build.slots[1].cooldown_left = 5.0
+    press(w2, 1, (300, 190))
+    assert w2.player.action is None
+    step(w2, C.INPUT_BUFFER + 0.05)
+    assert w2.player.buffer is None                # expired, nothing queued forever
 
 
-# ----------------------------------------------------------- run flow
-def test_room_transitions_rewards_guardian_and_victory():
-    run = new_run(Allegiance.PAPER, seed=3)
-    assert run.room_index == 0 and run.phase == "combat"
-    for room in range(run.total_rooms - 1):
-        clear_room(run)
-        assert run.phase == "reward" and len(run.rewards) == 3
-        if room == 0:
-            assert any(r.kind == "fuse" for r in run.rewards)
-        assert run.choose_reward(0)
-        assert run.phase == "explore" and run.door_open
-        walk_through_door(run)
-        assert run.room_index == room + 1 and run.phase == "combat"
-    assert run.room_is_guardian
-    clear_room(run)
-    assert run.phase == "victory"
+def test_same_slot_chain_progresses_through_stages_then_needs_cooldown():
+    w = make_world(Covenant.SYTH)
+    e = dummy(w, PAPER, hp=2000)
+    stages = []
+    for i in range(300):
+        p = (i % 5 == 0, False, False)
+        w.update(DT, InputState(aim=(e.x, e.y), press=p))
+        a = w.player.action
+        if a and (not stages or stages[-1][1] != a.act.id):
+            stages.append((a.stage_index, a.act.id))
+    seq = [s for s, _ in stages]
+    assert seq[:3] == [0, 1, 2]
+    assert w.stats["max_chain"] <= C.CHAIN_MAX
 
 
-def test_invalid_reward_choice_does_not_softlock():
-    run = new_run()
-    clear_room(run)
-    assert not run.choose_reward(5)
-    run.rewards[0] = Reward("fuse", 2)               # invalid on purpose
-    assert not run.choose_reward(0)
-    assert run.phase == "reward" and "Cannot" in run.message
-    run.skip_reward()
-    assert run.phase in ("explore", "forbidden")
+def test_cross_slot_chain_with_contact_shortens_windup_and_marks_finisher():
+    w = make_world(Covenant.SYTH)                  # slot 2 Paper Cut (enhanced)
+    e = dummy(w, ROCK, hp=2000)                    # Rock: Scissors rejected, Paper crits
+    w.build.slots[0].item = Item("melee_rock", (ROCK,))
+    press(w, 0, (e.x, e.y))
+    step(w, 0.42, aim=(e.x, e.y))                  # into recovery past cancel point
+    assert w.player.chain.contact and w.player.chain.window > 0
+    press(w, 2, (e.x, e.y))
+    a = w.player.action
+    assert a.slot == 2 and a.chained and a.finisher
+    base = w.build.slots[2].item.stage(0, True)["windup"]
+    assert a.stage["windup"] == pytest.approx(base * C.CHAIN_CONTACT_WINDUP)
 
 
-def test_unblessed_forbidden_flow():
-    run = new_run(Allegiance.UNBLESSED)
-    run.build.essence = C.ESSENCE_THRESHOLD - 1
-    clear_room(run)                                  # room clear pushes essence over
-    assert run.build.forbidden_pending
-    assert run.choose_reward(0)
-    assert run.phase == "forbidden"
-    kinds = {r.kind for r in run.rewards}
-    assert kinds <= {"dual", "siphon", "abyssal"} and kinds
-    assert run.choose_reward(0)
-    assert run.build.forbidden_taken and run.phase == "explore"
+def test_rejection_ends_the_chain():
+    w = make_world(Covenant.SYTH)
+    e = dummy(w, ROCK)                             # Scissor Blade is rejected by Rock
+    press(w, 0, (e.x, e.y))
+    step(w, 0.3, aim=(e.x, e.y))
+    assert w.player.chain.window == 0 and w.player.chain.next_stage == {}
+    assert "rejected" in kinds(w)
 
 
-def test_defeat_and_restart_reset_temporary_state():
-    run = new_run(Allegiance.SCISSORS, seed=11)
-    clear_room(run)
-    run.choose_reward(0)
-    run.build.favor = 50
-    run.hit_player(10_000, (ROCK,))
-    assert run.phase == "defeat" and run.player.hp == 0
-    fresh = Run(run.build.allegiance, run.start_abilities, seed=11)
-    assert fresh.phase == "combat" and fresh.room_index == 0
-    assert fresh.player.hp == fresh.build.max_hp
-    assert fresh.build.favor == 0 and not fresh.build.evolved
-    assert all(s.power_mult == 1 and not s.fusion_donors for s in fresh.build.slots)
-    assert fresh.stats["kills"] == 0
+def test_chain_window_times_out_and_cap_holds():
+    w = make_world(Covenant.SYTH)
+    e = dummy(w, PAPER, hp=5000)
+    press(w, 0, (e.x, e.y))
+    step(w, 1.5, aim=(e.x, e.y))
+    assert w.player.chain.count == 0 and "chain_end" in kinds(w)
 
 
-def test_defeat_freezes_simulation():
-    run = new_run()
-    run.hit_player(10_000, (ROCK,))
-    t = run.time
-    step(run, 1.0, InputState(move=(1.0, 0.0)))
-    assert run.time == t
+def test_dash_cancels_recovery_and_ends_chain():
+    w = make_world(Covenant.SYTH)
+    e = dummy(w, PAPER)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.2, aim=(e.x, e.y))
+    assert w.player.action and w.player.action.phase == "recovery"
+    w.update(DT, InputState(move=(0.0, 1.0), dash=True))
+    assert w.player.action is None and w.player.dash_time > 0 and w.player.chain.count == 0
 
 
-# ----------------------------------------------------------- end-to-end
-def _autoplay(alleg, seed, limit=400.0):
-    from prototype.autoplay import simulate
-    return simulate(alleg, seed, limit)
+def test_cannot_start_another_attack_during_active_or_windup_without_window():
+    w = make_world()
+    press(w, 0, (300, 190))
+    assert not w.can_start(1)                      # committed during windup
 
 
-@pytest.mark.parametrize("alleg", ALLEGIANCES)
-def test_scripted_pilot_completes_expedition(alleg):
-    """Normal mechanics only (no stat edits): each pact's default build can win."""
-    run = _autoplay(alleg, seed=1)
-    assert run.phase == "victory", (run.phase, run.room_index, run.time)
-    assert run.room_index == run.total_rooms - 1
-    if alleg is not Allegiance.UNBLESSED:
-        assert run.build.favor > 0
-    else:
-        assert run.build.forbidden_taken
+def test_resonance_cross_element_chain():
+    w = make_world(Covenant.KHAROS)                # Rock Fists (0), Paper Cut (1)
+    e = dummy(w, ROCK, hp=2000)
+    press(w, 0, (e.x, e.y))
+    step(w, 0.42, aim=(e.x, e.y))
+    press(w, 1, (e.x, e.y))
+    step(w, 0.5, aim=(e.x, e.y))
+    assert w.stats["resonances"] == 1 and "resonance" in kinds(w)
 
 
-def test_divine_and_forbidden_evolutions_obtainable_in_a_run():
-    assert _autoplay(Allegiance.PAPER, seed=2).build.evolved
-    assert _autoplay(Allegiance.SCISSORS, seed=2).build.evolved
-    assert _autoplay(Allegiance.UNBLESSED, seed=2).build.forbidden_taken
+# ------------------------------------------------------------------ fusion
+def test_defense_plus_defense_layers_keep_donor_affinity():
+    w = make_world(Covenant.KHAROS)
+    w.build.slots[0].item = Item.base(Form.DEFENSE, PAPER)
+    w.build.slots[2].fusion_donors.add(0)
+    press(w, 2, (300, 190))
+    step(w, 0.1)
+    affs = [(l.affinity, l.source) for l in w.player.wards]
+    assert affs == [(ROCK, "primary"), (PAPER, "donor")]
+    assert w.hit_player(20, (SCISSORS,)) == "blocked"          # Rock layer rejects Scissors
+    hp = w.player.hp
+    w.hit_player(60, (PAPER,))                                  # crits Rock layer, Paper inner
+    assert w.player.hp == pytest.approx(hp - 20)
+
+
+def test_defense_plus_melee_counter_uses_donor_element_once():
+    w = make_world(Covenant.KHAROS)                # donor slot 1 = Paper Cut
+    w.build.slots[2].fusion_donors.add(1)
+    e = dummy(w, ROCK, 24, 0)
+    press(w, 2, (e.x, e.y))
+    step(w, 0.1, aim=(e.x, e.y))
+    w.hit_player(10, (ROCK,), source=e)
+    w.hit_player(10, (ROCK,), source=e)
+    assert kinds(w).count("fusion_counter") == 1
+    step(w, 0.3, aim=(e.x, e.y))
+    hit = next(ev for ev in w.events if ev.kind == "hit")
+    assert hit["result"].components[0].element is PAPER and hit["secondary"]
+    assert w.build.slots[1].ready                  # donor cooldown untouched
+
+
+def test_defense_plus_ranged_reacts_on_block():
+    items = [Item.base(Form.RANGED, PAPER), Item.base(Form.MELEE, SCISSORS),
+             Item.base(Form.DEFENSE, ROCK)]
+    w = make_world(Covenant.UNBLESSED, items)
+    w.build.slots[2].fusion_donors.add(0)
+    press(w, 2, (300, 190))
+    step(w, 0.1)
+    assert not w.glyphs and not w.bolts            # nothing fired on activation
+    e = dummy(w, ROCK, 80, 0)
+    w.hit_player(10, (ROCK,), source=e)
+    assert w.glyphs and w.glyphs[0].elements == (PAPER,)
+
+
+def test_offense_plus_ranged_rider_and_no_recursion():
+    items = [Item.base(Form.RANGED, ROCK), Item.base(Form.RANGED, SCISSORS),
+             Item.base(Form.RANGED, PAPER)]
+    w = make_world(Covenant.VEYRA, items)
+    w.build.slots[2].item = Item.base(Form.RANGED, SCISSORS)
+    w.build.slots[2].fusion_donors.update({0})
+    press(w, 2, (600, 190))
+    step(w, 0.2, aim=(600, 190))
+    assert len(w.bolts) == 2
+    assert {b.elements for b in w.bolts} == {(SCISSORS,), (ROCK,)}
+    assert sum(b.secondary for b in w.bolts) == 1
+    assert w.build.slots[0].ready
+    step(w, 3.0, aim=(600, 190))
+    assert not w.bolts
+
+
+def test_offense_plus_defense_guard_layer_during_commitment():
+    w = make_world(Covenant.KHAROS)
+    w.build.slots[2].item = Item.base(Form.MELEE, ROCK)
+    w.build.slots[1].item = Item.base(Form.DEFENSE, SCISSORS)
+    w.build.slots[2].fusion_donors.add(1)
+    press(w, 2, (300, 190))
+    assert w.player.wards and w.player.wards[0].source == "guard"
+    assert w.player.wards[0].affinity is SCISSORS
+
+
+# ------------------------------------------------------------------ wards / parry / reflect
+def test_parry_window_halves_loss_and_exposes_attacker():
+    w = make_world(Covenant.SYTH)                  # slot 1 Scissor Parry
+    e = dummy(w, PAPER, 30, 0)
+    press(w, 1, (e.x, e.y))
+    step(w, 0.05)
+    full = w.player.wards[0].durability
+    assert w.hit_player(10, (SCISSORS,), source=e) == "parried"
+    assert w.player.wards[0].durability == pytest.approx(full - 5)
+    assert e.opening > 0
+    assert w.hit_player(10, (SCISSORS,), source=e) == "blocked"     # one parry per window
+
+
+def test_paper_ward_reflects_blocked_bolts():
+    items = [Item.base(Form.MELEE, ROCK), Item.base(Form.RANGED, SCISSORS),
+             Item.base(Form.DEFENSE, PAPER)]
+    w = make_world(Covenant.UNBLESSED, items)
+    e = dummy(w, ROCK, 120, 0)
+    press(w, 2, (e.x, e.y))
+    step(w, 0.1)
+    b = w.enemy_bolt(e, math.pi, 200, 4, 8, x=w.player.x + 20, y=w.player.y)
+    step(w, 0.2)
+    assert b.reflected and not b.hostile and b.elements == (PAPER,)
+
+
+def test_body_damage_interrupts_windup_and_ends_chain():
+    w = make_world()
+    press(w, 0, (300, 190))
+    assert w.player.action.phase == "windup"
+    w.hit_player(10, (ROCK,))
+    assert w.player.action is None and w.player.hitstun > 0
+
+
+def test_strikes_do_not_pass_through_pillars():
+    w = make_world()
+    from prototype.world import Rect
+    w.layout.pillars.append(Rect(208, 170, 6, 40))
+    e = dummy(w, SCISSORS, 25, 0)                  # Rock crits Scissors, but a pillar is between
+    press(w, 0, (e.x, e.y))
+    step(w, 0.6, aim=(e.x, e.y))
+    assert e.hp == e.max_hp
+
+
+def test_defeat_freezes_world():
+    w = make_world()
+    w.hit_player(10_000, (ROCK,))
+    assert w.defeated
+    t = w.time
+    step(w, 0.5)
+    assert w.time == t
+
+
+def test_staggered_foe_cannot_guard():
+    w = make_world()
+    e = dummy(w, SCISSORS)
+
+    class Guarding:
+        def incoming(self, world, enemy, hit):
+            return "guard"
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+    e.ai = Guarding()
+    assert w.strike_enemy(e, 10, (ROCK,), None) is None          # guarded
+    e.stagger = 0.5
+    res = w.strike_enemy(e, 10, (ROCK,), None)
+    assert res is not None and res.total == 20

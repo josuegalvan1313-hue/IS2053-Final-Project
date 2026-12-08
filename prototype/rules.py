@@ -1,9 +1,9 @@
-"""Pure game rules for Prototype 0.1 — no pygame imports, unit-testable.
+"""Pure game rules for Prototype 0.2 — no pygame imports, unit-testable.
 
-Covers: the universal Rock/Paper/Scissors damage matrix, mixed-element damage,
-shield resolution, the nine-ability catalog, slots (including the enhanced third
-slot and fusion links), loadout validation, allegiances / blessings, Divine
-Favor, Dungeon Essence and room rewards.
+Covers: the universal Rock/Paper/Scissors matrix, hit resolution with
+rejection and skill-based openings, layered shields, items (equipment),
+slots, covenant data and restrictions, loadout viability, milestone-only
+covenant ranks, and room rewards.
 """
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from . import config as C
+from . import moves as M
 
 
 # ==========================================================================
-# Elements and the damage matrix
+# Elements and the damage matrix (unchanged from 0.1: 0 / 1 / 2)
 # ==========================================================================
 class Element(Enum):
     ROCK = "Rock"
@@ -25,7 +26,6 @@ class Element(Enum):
 
 ELEMENTS = (Element.ROCK, Element.PAPER, Element.SCISSORS)
 
-# Rows: attacker element. Columns: target affinity. (COMBAT.md)
 MATRIX: dict[Element, dict[Element, float]] = {
     Element.ROCK: {Element.ROCK: 1.0, Element.PAPER: 0.0, Element.SCISSORS: 2.0},
     Element.PAPER: {Element.ROCK: 2.0, Element.PAPER: 1.0, Element.SCISSORS: 0.0},
@@ -34,28 +34,29 @@ MATRIX: dict[Element, dict[Element, float]] = {
 
 
 class Outcome(Enum):
-    IMMUNE = "immune"
+    IMMUNE = "immune"            # rejected
     NORMAL = "normal"
     CRITICAL = "critical"
+    BREAKTHROUGH = "breakthrough"  # an otherwise immune component during an opening
 
 
 def multiplier(attacker: Element, target: Element | None) -> float:
-    """Damage multiplier. A target with no affinity (the player body) is neutral."""
     if target is None:
         return 1.0
     return MATRIX[attacker][target]
 
 
-def outcome_of(mult: float) -> Outcome:
-    if mult <= 0:
-        return Outcome.IMMUNE
-    if mult > 1:
-        return Outcome.CRITICAL
-    return Outcome.NORMAL
+def counter_element(affinity: Element) -> Element:
+    """The element that deals critical damage to `affinity`."""
+    return next(e for e in ELEMENTS if MATRIX[e][affinity] > 1)
+
+
+def rejected_element(affinity: Element) -> Element:
+    """The element that `affinity` rejects (deals zero)."""
+    return next(e for e in ELEMENTS if MATRIX[e][affinity] == 0)
 
 
 def split_amount(amount: float, elements: tuple[Element, ...]) -> list[tuple[Element, float]]:
-    """Split raw damage evenly across the (unique) element components."""
     if not elements:
         raise ValueError("an attack needs at least one element")
     if len(set(elements)) != len(elements):
@@ -69,92 +70,163 @@ class Component:
     element: Element
     raw: float
     mult: float
-
-    @property
-    def amount(self) -> float:
-        return self.raw * self.mult
-
-    @property
-    def outcome(self) -> Outcome:
-        return outcome_of(self.mult)
+    amount: float
+    outcome: Outcome
 
 
 @dataclass(frozen=True)
-class DamageResult:
+class HitResult:
     components: tuple[Component, ...]
 
     @property
     def total(self) -> float:
-        # No rounding here; round only for display.
         return sum(c.amount for c in self.components)
 
     @property
-    def immune(self) -> bool:
-        return all(c.mult == 0 for c in self.components)
+    def rejected(self) -> bool:
+        """Every component was rejected and nothing broke through."""
+        return all(c.outcome is Outcome.IMMUNE for c in self.components)
+
+    @property
+    def partially_rejected(self) -> bool:
+        return not self.rejected and any(c.outcome is Outcome.IMMUNE for c in self.components)
 
     @property
     def critical(self) -> bool:
-        return any(c.mult > 1 for c in self.components)
+        return any(c.outcome is Outcome.CRITICAL for c in self.components)
 
     @property
-    def partially_immune(self) -> bool:
-        return not self.immune and any(c.mult == 0 for c in self.components)
+    def breakthrough(self) -> bool:
+        return any(c.outcome is Outcome.BREAKTHROUGH for c in self.components)
+
+    @property
+    def label(self) -> str:
+        if self.rejected:
+            return "REJECTED"
+        if self.breakthrough:
+            return "OPENING"
+        if self.critical:
+            return "CRIT"
+        return "HIT"
+
+    # 0.1 compatibility
+    @property
+    def immune(self) -> bool:
+        return self.rejected
 
 
-def resolve_damage(amount: float, elements: tuple[Element, ...],
-                   target_affinity: Element | None) -> DamageResult:
-    """Evaluate each element component individually, then sum (COMBAT.md)."""
-    comps = tuple(Component(e, raw, multiplier(e, target_affinity))
-                  for e, raw in split_amount(amount, elements))
-    return DamageResult(comps)
+def resolve_hit(amount: float, elements: tuple[Element, ...], target_affinity: Element | None,
+                opening: bool = False) -> HitResult:
+    """Evaluate each component individually, then sum. During an `opening`, a
+    component that would be rejected deals OPENING_RATIO of its raw share
+    instead (normal and critical components are unchanged)."""
+    comps = []
+    for e, raw in split_amount(amount, elements):
+        m = multiplier(e, target_affinity)
+        if m == 0 and opening:
+            comps.append(Component(e, raw, m, raw * C.OPENING_RATIO, Outcome.BREAKTHROUGH))
+        elif m == 0:
+            comps.append(Component(e, raw, m, 0.0, Outcome.IMMUNE))
+        else:
+            comps.append(Component(e, raw, m, raw * m,
+                                   Outcome.CRITICAL if m > 1 else Outcome.NORMAL))
+    return HitResult(tuple(comps))
+
+
+resolve_damage = resolve_hit  # 0.1 name
+
+
+# ==========================================================================
+# Shields: ordered layers, simultaneous allocation (fixes review R-01/R-02)
+# ==========================================================================
+@dataclass(frozen=True)
+class LayerReport:
+    affinity: Element
+    absorbed: float          # effective damage removed from this layer
+    immune_blocked: float    # raw damage this layer stopped by immunity
+    durability: float        # after the hit
+    broken: bool
 
 
 @dataclass(frozen=True)
 class ShieldResult:
-    absorbed: float          # effective damage removed from durability
-    immune_blocked: float    # raw damage of components the shield is immune to
-    overflow: float          # damage that reaches the body behind the shield
-    durability: float        # durability after the hit
-    broken: bool
+    layers: tuple[LayerReport, ...]
+    overflow: float          # damage that reaches the body
 
     @property
     def meaningful(self) -> bool:
-        """A block that actually stopped damage (used for favor)."""
-        return self.absorbed > 0 or self.immune_blocked > 0
+        return any(r.absorbed > 0 or r.immune_blocked > 0 for r in self.layers)
+
+    @property
+    def absorbed(self) -> float:
+        return sum(r.absorbed for r in self.layers)
+
+    @property
+    def immune_blocked(self) -> float:
+        return sum(r.immune_blocked for r in self.layers)
+
+    @property
+    def broken(self) -> bool:
+        return any(r.broken for r in self.layers)
+
+    @property
+    def durability(self) -> float:      # single-layer convenience
+        return self.layers[0].durability if self.layers else 0.0
 
 
-def resolve_shield(amount: float, elements: tuple[Element, ...], shield_affinity: Element,
-                   durability: float, body_affinity: Element | None = None) -> ShieldResult:
-    """Shields obey the same matrix as everything else.
+def resolve_shield_layers(amount: float, elements: tuple[Element, ...],
+                          layers: list[tuple[Element, float]],
+                          body_affinity: Element | None = None) -> ShieldResult:
+    """Resolve one hit against ordered shield layers (outermost first).
 
-    Overflow policy (documented in prototype/README.md): each component is
-    evaluated against the shield affinity. Immune components are blocked without
-    durability loss. Other components consume durability equal to their
-    effective damage. If a component's effective damage exceeds the remaining
-    durability, the unabsorbed FRACTION of that component's raw damage passes
-    through and is re-evaluated against the body (neutral for the player).
+    Policy (documented in README):
+      * Each layer evaluates every remaining component with the matrix.
+      * Components the layer is immune to are stopped completely by it, without
+        durability loss, even on the hit that breaks the layer.
+      * Remaining components are absorbed SIMULTANEOUSLY: if their combined
+        effective damage E exceeds durability D, every component keeps the same
+        unabsorbed fraction (E - D) / E of its raw share. Component order
+        therefore never changes the result.
+      * What passes the last layer reaches the body (re-evaluated vs the body).
     """
-    dur = durability
-    absorbed = immune = overflow = 0.0
-    for element, raw in split_amount(amount, elements):
-        m = multiplier(element, shield_affinity)
-        if m == 0:
-            immune += raw
+    remaining = dict(split_amount(amount, elements))
+    reports = []
+    for aff, dur in layers:
+        immune = 0.0
+        eff = {}
+        for e, raw in remaining.items():
+            if raw <= 0:
+                continue
+            m = multiplier(e, aff)
+            if m == 0:
+                immune += raw
+                remaining[e] = 0.0
+            else:
+                eff[e] = raw * m
+        total = sum(eff.values())
+        if total <= 0:
+            reports.append(LayerReport(aff, 0.0, immune, dur, False))
             continue
-        eff = raw * m
-        if eff <= dur:
-            dur -= eff
-            absorbed += eff
+        if total <= dur:
+            for e in eff:
+                remaining[e] = 0.0
+            reports.append(LayerReport(aff, total, immune, dur - total, False))
         else:
-            passed_fraction = (eff - dur) / eff
-            absorbed += dur
-            dur = 0.0
-            overflow += raw * passed_fraction * multiplier(element, body_affinity)
-    return ShieldResult(absorbed, immune, overflow, dur, dur <= 0)
+            keep = (total - dur) / total
+            for e in eff:
+                remaining[e] *= keep
+            reports.append(LayerReport(aff, dur, immune, 0.0, True))
+    overflow = sum(raw * multiplier(e, body_affinity) for e, raw in remaining.items())
+    return ShieldResult(tuple(reports), overflow)
+
+
+def resolve_shield(amount, elements, shield_affinity, durability, body_affinity=None):
+    """Single-layer convenience wrapper."""
+    return resolve_shield_layers(amount, elements, [(shield_affinity, durability)], body_affinity)
 
 
 # ==========================================================================
-# Abilities
+# Items (equipment) and slots
 # ==========================================================================
 class Form(Enum):
     MELEE = "Melee"
@@ -163,32 +235,28 @@ class Form(Enum):
 
 
 FORMS = (Form.MELEE, Form.RANGED, Form.DEFENSE)
-
-CATALOG: dict[tuple[Form, Element], str] = {
-    (Form.MELEE, Element.ROCK): "Rock Fists",
-    (Form.RANGED, Element.ROCK): "Boulder",
-    (Form.DEFENSE, Element.ROCK): "Stone Shield",
-    (Form.MELEE, Element.PAPER): "Paper Cut",
-    (Form.RANGED, Element.PAPER): "Paper Spell",
-    (Form.DEFENSE, Element.PAPER): "Paper Shield",
-    (Form.MELEE, Element.SCISSORS): "Scissor Blade",
-    (Form.RANGED, Element.SCISSORS): "Arcane Slash",
-    (Form.DEFENSE, Element.SCISSORS): "Scissor Parry",
-}
-# Stable order used by the loadout menu.
-CATALOG_ORDER: list[tuple[Form, Element]] = [(f, e) for e in ELEMENTS for f in FORMS]
-
-FORM_BASE = {Form.MELEE: C.MELEE, Form.RANGED: C.RANGED, Form.DEFENSE: C.DEFENSE}
+NATIVE_ELEMENT = {ms: Element(el) for (f, el), ms in M.BASE_MOVESET.items()}
 
 
-@dataclass(frozen=True)
-class Ability:
-    form: Form
-    elements: tuple[Element, ...]   # primary first; 1 or 2 unique elements
+@dataclass
+class Item:
+    moveset: str
+    elements: tuple[Element, ...]
+    modifier: str | None = None
+    power_mult: float = 1.0
+    source: str = "base"          # base | shop | relic
 
     @staticmethod
-    def of(form: Form, element: Element) -> "Ability":
-        return Ability(form, (element,))
+    def base(form: Form, element: Element, modifier: str | None = None) -> "Item":
+        return Item(M.BASE_MOVESET[(form.value, element.value)], (element,), modifier)
+
+    @property
+    def form(self) -> Form:
+        return Form(M.MOVESETS[self.moveset]["form"])
+
+    @property
+    def relic(self) -> bool:
+        return bool(M.MOVESETS[self.moveset].get("relic"))
 
     @property
     def primary(self) -> Element:
@@ -199,52 +267,63 @@ class Ability:
         return self.form is not Form.DEFENSE
 
     @property
+    def dual(self) -> bool:
+        return len(self.elements) > 1
+
+    @property
+    def base_name(self) -> str:
+        return M.MOVESETS[self.moveset]["name"]
+
+    @property
     def name(self) -> str:
-        base = CATALOG[(self.form, self.primary)]
-        if len(self.elements) > 1:
-            return base + " +" + "/".join(e.value for e in self.elements[1:])
-        return base
+        name = self.base_name
+        if self.modifier:
+            name = f"{M.MODIFIERS[self.modifier]['label']} {name}"
+        native = NATIVE_ELEMENT.get(self.moveset)
+        if self.relic or self.elements != (native,):
+            name += " [" + "/".join(e.value for e in self.elements) + "]"
+        if self.power_mult > 1.001:
+            name += f" +{round((self.power_mult - 1) * 100)}%"
+        return name
 
-    def with_primary(self, element: Element) -> "Ability":
-        rest = tuple(e for e in self.elements[1:] if e is not element)
-        return Ability(self.form, (element,) + rest)
+    @property
+    def stages(self) -> int:
+        return M.stage_count(self.moveset)
 
-    def with_extra(self, element: Element) -> "Ability":
-        if element in self.elements:
-            raise ValueError("element already present")
-        return Ability(self.form, self.elements + (element,))
+    def stage(self, i: int, enhanced: bool = False) -> dict:
+        return M.stage_for(self.moveset, i, self.modifier, self.power_mult, enhanced)
+
+    def copy(self) -> "Item":
+        return Item(self.moveset, tuple(self.elements), self.modifier, self.power_mult, self.source)
+
+    def describe(self) -> str:
+        return M.MOVESETS[self.moveset]["desc"]
 
 
 @dataclass
 class Slot:
     index: int
-    ability: Ability
-    power_mult: float = 1.0
-    cooldown_mult: float = 1.0
+    item: Item
     cooldown_left: float = 0.0
-    fusion_donors: set[int] = field(default_factory=set)  # only used by the enhanced slot
+    fusion_donors: set[int] = field(default_factory=set)
+    penalty_flash: float = 0.0    # UI: time left showing a rejection penalty
 
     @property
     def enhanced(self) -> bool:
         return self.index == C.ENHANCED_SLOT
 
-    def unenhanced_power(self) -> float:
-        return FORM_BASE[self.ability.form]["power"] * self.power_mult
-
-    def base_power(self) -> float:
-        p = self.unenhanced_power()
-        return p * C.ENHANCED_POWER if self.enhanced else p
-
     def cooldown(self) -> float:
-        cd = FORM_BASE[self.ability.form]["cooldown"] * self.cooldown_mult
+        cd = M.base_cooldown(self.item.moveset)
         return cd * C.ENHANCED_COOLDOWN if self.enhanced else cd
+
+    def base_power(self, stage: int = 0) -> float:
+        return self.item.stage(stage, self.enhanced)["power"]
 
     @property
     def ready(self) -> bool:
         return self.cooldown_left <= 0.0
 
     def trigger(self) -> bool:
-        """Start this slot's cooldown. Returns False if still cooling down."""
         if not self.ready:
             return False
         self.cooldown_left = self.cooldown()
@@ -253,371 +332,348 @@ class Slot:
     def tick(self, dt: float) -> None:
         if self.cooldown_left > 0:
             self.cooldown_left = max(0.0, self.cooldown_left - dt)
+        if self.penalty_flash > 0:
+            self.penalty_flash = max(0.0, self.penalty_flash - dt)
 
     @property
     def cooldown_fraction(self) -> float:
         cd = self.cooldown()
         return 0.0 if cd <= 0 else min(1.0, self.cooldown_left / cd)
 
+    # 0.1 compatibility
+    @property
+    def ability(self) -> Item:
+        return self.item
+
+
+def reject_penalty(slot: Slot) -> float:
+    """Bounded extra cooldown for a rejected activation of this slot."""
+    p = M.base_cooldown(slot.item.moveset) * C.REJECT_PENALTY_RATIO
+    return max(C.REJECT_PENALTY_MIN, min(C.REJECT_PENALTY_MAX, p))
+
 
 # ==========================================================================
-# Allegiances / blessings
+# Covenants (binding paths) and the Unblessed
 # ==========================================================================
-class Allegiance(Enum):
-    ROCK = "Rock"
-    PAPER = "Paper"
-    SCISSORS = "Scissors"
+class Covenant(Enum):
+    KHAROS = "Kharos"
+    VEYRA = "Veyra"
+    SYTH = "Syth"
     UNBLESSED = "Unblessed"
 
 
-ALLEGIANCES = (Allegiance.ROCK, Allegiance.PAPER, Allegiance.SCISSORS, Allegiance.UNBLESSED)
+COVENANTS = (Covenant.KHAROS, Covenant.VEYRA, Covenant.SYTH, Covenant.UNBLESSED)
+MAX_RANK = 2
+# Predetermined dungeon milestones, in order. Clearing them is the ONLY way a
+# covenant rank advances (PATHS_V02: no favor, no action counts).
+MILESTONES = ("floor1_boss", "floor2_room2")
 
-BLESSING_INFO = {
-    Allegiance.ROCK: dict(
-        god="Kharos", title="Pact of Kharos", element=Element.ROCK,
+COVENANT_INFO: dict[Covenant, dict] = {
+    Covenant.KHAROS: dict(
+        title="Covenant of Kharos", element=Element.ROCK, resource="Resolve",
         quote="Stand firm, and the mountain will answer.",
-        rule="Must equip a Defense ability.",
-        bonus="+20 max HP, shields +20% durability.",
-        favor="Favor: meaningful blocks.",
-        evolution="Evolution: shields +60% durability, +0.5s duration."),
-    Allegiance.PAPER: dict(
-        god="Veyra", title="Pact of Veyra", element=Element.PAPER,
+        style="Guard, absorb impact, commit, release stored power.",
+        forms={Form.MELEE, Form.DEFENSE},
+        rule="Melee and Defense only. Must equip a Defense and a Melee ability.",
+        ranks=[
+            ("Stored Impact", "Each meaningful block stores 1 Resolve (max 3; at most 2 per "
+             "ward). Your next melee "
+             "hit that connects releases it as a shockwave of that strike's elements."),
+            ("Guard Counter", "A meaningful block opens a 0.6 s counter window: start a melee "
+             "ability in it to drop the ward and strike with no windup, releasing Resolve."),
+            ("Fortified Release", "With Resolve stored, the enhanced slot consumes it to "
+             "transform its next use: melee becomes a wide quake, ranged a charged piercing "
+             "shot, defense a ward that strikes back on every block."),
+        ]),
+    Covenant.VEYRA: dict(
+        title="Covenant of Veyra", element=Element.PAPER, resource="Glyphs",
         quote="Learn the laws, and reshape your fate.",
-        rule="Must equip a Ranged ability.",
-        bonus="Ranged magic +10% damage.",
-        favor="Favor: elemental criticals and fusion hits.",
-        evolution="Evolution: ranged +35% damage, fusion strength 75%."),
-    Allegiance.SCISSORS: dict(
-        god="Syth", title="Pact of Syth", element=Element.SCISSORS,
+        style="Prepare inscriptions, connect them, release them.",
+        forms={Form.RANGED, Form.DEFENSE},
+        rule="Ranged and Defense only. Must equip at least two Ranged abilities.",
+        ranks=[
+            ("Glyphs", "Your spells leave a glyph where they land or fade (max 2, 5 s). A "
+             "different ability touching a glyph detonates it with the glyph's element."),
+            ("Glyph Link", "With two glyphs placed, your next spell links them into a 2.5 s "
+             "ley line that strikes foes crossing it (each foe at most every 0.5 s)."),
+            ("Echo Cast", "The enhanced slot consumes all glyphs and echoes its own effect "
+             "from each glyph (max 2 echoes)."),
+        ]),
+    Covenant.SYTH: dict(
+        title="Covenant of Syth", element=Element.SCISSORS, resource="Flow",
         quote="Move with purpose, and no chain will hold you.",
-        rule="Duelist: no Ranged abilities (melee offense only).",
-        bonus="+12% movement speed.",
-        favor="Favor: melee hits and dash dodges.",
-        evolution="Evolution: +25% speed, dash cooldown -40%."),
-    Allegiance.UNBLESSED: dict(
-        god="None", title="Unblessed", element=None,
+        style="React, reposition, chain precise strikes.",
+        forms={Form.MELEE, Form.DEFENSE},
+        rule="Melee and Defense only. Must equip at least two Melee abilities.",
+        ranks=[
+            ("Flow Window", "Dodging through an attack or parrying opens Flow for 1 s: your "
+             "next ability skips its windup and starts at its follow-up stage without "
+             "spending its cooldown."),
+            ("Flow Step", "After a chained hit, Dash becomes a Flow Step: a short step that "
+             "keeps the chain alive and ignores the dash cooldown (once per chain step)."),
+            ("Flow Finisher", "After two or more chained hits, the enhanced slot becomes a "
+             "finisher striking with every element used in the chain; it exposes foes hit."),
+        ]),
+    Covenant.UNBLESSED: dict(
+        title="The Unblessed", element=None, resource="Fragments",
         quote="I will discover what lies beneath your laws.",
-        rule="No restrictions. No divine benefit.",
-        bonus="Earn Dungeon Essence from kills and cleared rooms.",
-        favor="Essence threshold unlocks one forbidden upgrade.",
-        evolution="Forbidden: dual affinity, siphon or abyssal edge."),
-}
-
-FAVOR_SOURCES = {
-    Allegiance.ROCK: {"block", "room_clear"},
-    Allegiance.PAPER: {"crit", "fusion_hit", "room_clear"},
-    Allegiance.SCISSORS: {"melee_hit", "dodge", "room_clear"},
-    Allegiance.UNBLESSED: set(),
-}
-
-
-@dataclass(frozen=True)
-class Mods:
-    melee: float = 1.0
-    ranged: float = 1.0
-    shield: float = 1.0
-    shield_life_bonus: float = 0.0
-    fusion_strength: float = C.FUSION_STRENGTH
-    move: float = 1.0
-    dash_cooldown: float = 1.0
-    max_hp_bonus: int = 0
-
-
-def blessing_mods(allegiance: Allegiance, evolved: bool) -> Mods:
-    if allegiance is Allegiance.ROCK:
-        return Mods(shield=1.6 if evolved else 1.2,
-                    shield_life_bonus=0.5 if evolved else 0.0, max_hp_bonus=20)
-    if allegiance is Allegiance.PAPER:
-        return Mods(ranged=1.35 if evolved else 1.1,
-                    fusion_strength=0.75 if evolved else C.FUSION_STRENGTH)
-    if allegiance is Allegiance.SCISSORS:
-        return Mods(move=1.25 if evolved else 1.12, dash_cooldown=0.6 if evolved else 1.0)
-    return Mods()
-
-
-DEFAULT_LOADOUTS: dict[Allegiance, list[Ability]] = {
-    Allegiance.ROCK: [Ability.of(Form.MELEE, Element.ROCK),
-                      Ability.of(Form.RANGED, Element.PAPER),
-                      Ability.of(Form.DEFENSE, Element.ROCK)],
-    Allegiance.PAPER: [Ability.of(Form.RANGED, Element.PAPER),
-                       Ability.of(Form.MELEE, Element.SCISSORS),
-                       Ability.of(Form.RANGED, Element.ROCK)],
-    Allegiance.SCISSORS: [Ability.of(Form.MELEE, Element.SCISSORS),
-                          Ability.of(Form.MELEE, Element.PAPER),
-                          Ability.of(Form.MELEE, Element.ROCK)],
-    Allegiance.UNBLESSED: [Ability.of(Form.MELEE, Element.ROCK),
-                           Ability.of(Form.RANGED, Element.SCISSORS),
-                           Ability.of(Form.RANGED, Element.PAPER)],
+        style="No patron. Claim relics from fallen bosses and shape your own kit.",
+        forms={Form.MELEE, Form.RANGED, Form.DEFENSE},
+        rule="No restrictions. No divine ranks.",
+        ranks=[
+            ("Claim", "Bosses leave relics: their signature weapon, spellbook or core. "
+             "Inspect, claim, equip, stash or leave them."),
+            ("Consume", "Elites drop named fragments. The forge can infuse a fragment's "
+             "element into an offensive item for free."),
+            ("Shape", "Shop and forge offers are unrestricted by any covenant."),
+        ]),
 }
 
 
-def offensive_elements(abilities: list[Ability]) -> set[Element]:
-    return {e for a in abilities if a.offensive for e in a.elements}
+DEFAULT_LOADOUTS: dict[Covenant, list[Item]] = {
+    Covenant.KHAROS: [Item.base(Form.MELEE, Element.ROCK), Item.base(Form.MELEE, Element.PAPER),
+                      Item.base(Form.DEFENSE, Element.ROCK)],
+    Covenant.VEYRA: [Item.base(Form.RANGED, Element.PAPER),
+                     Item.base(Form.RANGED, Element.SCISSORS),
+                     Item.base(Form.RANGED, Element.ROCK)],
+    Covenant.SYTH: [Item.base(Form.MELEE, Element.SCISSORS),
+                    Item.base(Form.DEFENSE, Element.SCISSORS),
+                    Item.base(Form.MELEE, Element.PAPER)],
+    Covenant.UNBLESSED: [Item.base(Form.MELEE, Element.ROCK),
+                         Item.base(Form.RANGED, Element.SCISSORS),
+                         Item.base(Form.RANGED, Element.PAPER)],
+}
 
 
-def can_damage(abilities: list[Ability], affinity: Element) -> bool:
-    """True if at least one offensive element deals non-zero damage to affinity."""
-    return any(multiplier(e, affinity) > 0 for e in offensive_elements(abilities))
+def default_loadout(cov: Covenant) -> list[Item]:
+    return [i.copy() for i in DEFAULT_LOADOUTS[cov]]
 
 
-def validate_loadout(abilities: list[Ability], allegiance: Allegiance) -> list[str]:
-    """Return human-readable problems; an empty list means the loadout is valid.
-
-    Completability guarantee: two distinct offensive elements always include one
-    that damages any single affinity (each affinity is immune to exactly one
-    element), so no room can become impossible.
-    """
-    errors: list[str] = []
-    if len(abilities) != 3:
-        errors.append("Equip exactly three abilities.")
-        return errors
-    for a in abilities:
-        if not 1 <= len(a.elements) <= 2 or len(set(a.elements)) != len(a.elements):
-            errors.append(f"{a.name}: invalid element combination.")
-        if a.form is Form.DEFENSE and len(a.elements) > 1:
-            errors.append(f"{a.name}: shields hold one affinity.")
-    if len(offensive_elements(abilities)) < 2:
-        errors.append("Need two different offensive elements (so every foe can be hurt).")
-    forms = [a.form for a in abilities]
-    if allegiance is Allegiance.ROCK and Form.DEFENSE not in forms:
-        errors.append("Kharos requires a Defense ability.")
-    if allegiance is Allegiance.PAPER and Form.RANGED not in forms:
-        errors.append("Veyra requires a Ranged ability.")
-    if allegiance is Allegiance.SCISSORS and Form.RANGED in forms:
-        errors.append("Syth's duelists cannot equip Ranged abilities.")
-    return errors
+def catalog_for(cov: Covenant) -> list[Item]:
+    """Base items selectable at the loadout screen for this covenant."""
+    forms = COVENANT_INFO[cov]["forms"]
+    return [Item.base(f, e) for e in ELEMENTS for f in FORMS if f in forms]
 
 
-# ==========================================================================
-# Build: the run's progression state (separate from the physical body)
-# ==========================================================================
-@dataclass
-class Build:
-    allegiance: Allegiance
-    slots: list[Slot]
-    favor: float = 0.0
-    essence: float = 0.0
-    evolved: bool = False
-    forbidden_taken: bool = False
-    forbidden_pending: bool = False
-    siphon: bool = False
-    damage_mult: float = 1.0
-    bonus_max_hp: int = 0
-
-    @staticmethod
-    def new(allegiance: Allegiance, abilities: list[Ability]) -> "Build":
-        errs = validate_loadout(abilities, allegiance)
-        if errs:
-            raise ValueError("; ".join(errs))
-        return Build(allegiance, [Slot(i, a) for i, a in enumerate(abilities)])
-
-    # ---- derived values -------------------------------------------------
-    @property
-    def mods(self) -> Mods:
-        return blessing_mods(self.allegiance, self.evolved)
-
-    @property
-    def max_hp(self) -> int:
-        return C.PLAYER_HP + self.mods.max_hp_bonus + self.bonus_max_hp
-
-    @property
-    def abilities(self) -> list[Ability]:
-        return [s.ability for s in self.slots]
-
-    def _form_mult(self, form: Form) -> float:
-        m = self.mods
-        if form is Form.MELEE:
-            return m.melee * self.damage_mult
-        if form is Form.RANGED:
-            return m.ranged * self.damage_mult
-        return m.shield
-
-    def slot_power(self, i: int) -> float:
-        s = self.slots[i]
-        return s.base_power() * self._form_mult(s.ability.form)
-
-    def donor_power(self, i: int) -> float:
-        """Fusion secondary strength: a fraction of the donor's (unenhanced) effect."""
-        s = self.slots[i]
-        return s.unenhanced_power() * self._form_mult(s.ability.form) * self.mods.fusion_strength
-
-    def shield_life(self) -> float:
-        return C.DEFENSE["life"] + self.mods.shield_life_bonus
-
-    # ---- divine favor / dungeon essence ---------------------------------
-    @property
-    def blessed(self) -> bool:
-        return self.allegiance is not Allegiance.UNBLESSED
-
-    def gain_favor(self, event: str) -> bool:
-        """Add favor for an event if the patron values it. True when evolution triggers."""
-        if self.evolved or event not in FAVOR_SOURCES[self.allegiance]:
-            return False
-        self.favor = min(C.FAVOR_THRESHOLD, self.favor + C.FAVOR[event])
-        if self.favor >= C.FAVOR_THRESHOLD:
-            self.evolved = True
-            return True
-        return False
-
-    def gain_essence(self, amount: float) -> bool:
-        """Unblessed only. True when the forbidden upgrade becomes available."""
-        if self.blessed or self.forbidden_taken or self.forbidden_pending:
-            return False
-        self.essence = min(C.ESSENCE_THRESHOLD, self.essence + amount)
-        if self.essence >= C.ESSENCE_THRESHOLD:
-            self.forbidden_pending = True
-            return True
-        return False
-
-    @property
-    def progress(self) -> float:
-        if self.blessed:
-            return self.favor / C.FAVOR_THRESHOLD
-        return self.essence / C.ESSENCE_THRESHOLD
+def offensive_elements(items: list[Item]) -> set[Element]:
+    return {e for it in items if it.offensive for e in it.elements}
 
 
-# ==========================================================================
-# Rewards
-# ==========================================================================
-@dataclass(frozen=True)
-class Reward:
-    kind: str                     # empower quicken attune fuse vitality recover dual siphon abyssal
-    slot: int | None = None
-    element: Element | None = None
-
-    @property
-    def category(self) -> str:
-        return {"empower": "stats", "quicken": "stats", "attune": "affinity",
-                "fuse": "fusion", "vitality": "body", "recover": "body"}.get(self.kind, "forbidden")
-
-    def title(self, build: Build) -> str:
-        slot_name = f"Slot {self.slot + 1}" if self.slot is not None else ""
-        return {
-            "empower": f"Empower {slot_name}",
-            "quicken": f"Quicken {slot_name}",
-            "attune": f"Attune {slot_name}: {self.element.value if self.element else ''}",
-            "fuse": f"Fuse Slot {(self.slot or 0) + 1} into Slot 3",
-            "vitality": "Vitality",
-            "recover": "Recover",
-            "dual": f"Dual Affinity: {slot_name}",
-            "siphon": "Essence Siphon",
-            "abyssal": "Abyssal Edge",
-        }[self.kind]
-
-    def description(self, build: Build) -> str:
-        ab = build.slots[self.slot].ability if self.slot is not None else None
-        if self.kind == "empower":
-            return f"{ab.name}: +{int(C.REWARD_POWER * 100)}% power."
-        if self.kind == "quicken":
-            return f"{ab.name}: cooldown -{int(round((1 - C.REWARD_HASTE) * 100))}%."
-        if self.kind == "attune":
-            return f"{ab.name} becomes {CATALOG[(ab.form, self.element)]}."
-        if self.kind == "fuse":
-            return (f"Slot 3 also releases {ab.name} at "
-                    f"{int(build.mods.fusion_strength * 100)}% (no extra cooldown).")
-        if self.kind == "vitality":
-            return f"+{C.REWARD_VITALITY} max HP and heal {C.REWARD_VITALITY}."
-        if self.kind == "recover":
-            return f"Heal {C.REWARD_RECOVER} HP."
-        if self.kind == "dual":
-            return f"{ab.name} also strikes as {self.element.value} (damage split)."
-        if self.kind == "siphon":
-            return f"Heal {C.SIPHON_HEAL} HP whenever a foe falls."
-        if self.kind == "abyssal":
-            return f"All attacks +{int(C.ABYSSAL_DAMAGE * 100)}% damage."
-        return ""
+def can_damage(items: list[Item], affinity: Element) -> bool:
+    return any(multiplier(e, affinity) > 0 for e in offensive_elements(items))
 
 
-def _abilities_after(build: Build, reward: Reward) -> list[Ability]:
-    abilities = list(build.abilities)
-    if reward.kind == "attune":
-        abilities[reward.slot] = abilities[reward.slot].with_primary(reward.element)
-    elif reward.kind == "dual":
-        abilities[reward.slot] = abilities[reward.slot].with_extra(reward.element)
-    return abilities
-
-
-def reward_problem(build: Build, reward: Reward) -> str | None:
-    """None if the reward can be applied now, otherwise why not."""
-    k = reward.kind
-    if k in ("empower", "quicken", "attune", "dual") and reward.slot not in (0, 1, 2):
-        return "No such slot."
-    if k == "attune":
-        if reward.element is build.slots[reward.slot].ability.primary:
-            return "Already that element."
-    if k == "dual":
-        ab = build.slots[reward.slot].ability
-        if ab.form is Form.DEFENSE:
-            return "Shields hold one affinity."
-        if len(ab.elements) >= 2 or reward.element in ab.elements:
-            return "Ability already dual."
-    if k in ("attune", "dual"):
-        errs = validate_loadout(_abilities_after(build, reward), build.allegiance)
-        if errs:
-            return errs[0]
-    if k == "fuse":
-        if reward.slot not in (0, 1):
-            return "Only slots 1 and 2 can fuse into slot 3."
-        if reward.slot in build.slots[C.ENHANCED_SLOT].fusion_donors:
-            return "Already fused."
-    if k in ("dual", "siphon", "abyssal") and build.forbidden_taken:
-        return "Forbidden power already claimed."
-    if k == "siphon" and build.siphon:
-        return "Already siphoning."
+def item_allowed(item: Item, cov: Covenant) -> str | None:
+    """None if this covenant may equip the item, otherwise why not."""
+    if item.relic and cov is not Covenant.UNBLESSED:
+        return "Only the Unblessed can wield dungeon relics."
+    if item.form not in COVENANT_INFO[cov]["forms"]:
+        return f"{COVENANT_INFO[cov]['title']} forbids {item.form.value} abilities."
     return None
 
 
-def apply_reward(build: Build, reward: Reward) -> tuple[bool, float, str]:
-    """Apply a reward. Returns (ok, heal_amount, message). Never raises on bad input."""
-    problem = reward_problem(build, reward)
+def validate_loadout(items: list[Item], cov: Covenant) -> list[str]:
+    """Problems with a 3-item loadout (empty list = valid).
+
+    Viability: every affinity must be damageable by some offensive element
+    (dual items count both elements). Each affinity rejects exactly one
+    element, so any two distinct offensive elements are enough.
+    """
+    errors: list[str] = []
+    if len(items) != 3:
+        return ["Equip exactly three abilities."]
+    for it in items:
+        if not 1 <= len(it.elements) <= 2 or len(set(it.elements)) != len(it.elements):
+            errors.append(f"{it.name}: invalid element combination.")
+        if it.form is Form.DEFENSE and it.dual:
+            errors.append(f"{it.name}: wards hold one affinity.")
+        why = item_allowed(it, cov)
+        if why:
+            errors.append(why)
+    if not all(can_damage(items, a) for a in ELEMENTS):
+        errors.append("Need offense covering every affinity (two different offensive elements).")
+    forms = [it.form for it in items]
+    if cov is Covenant.KHAROS and (Form.DEFENSE not in forms or Form.MELEE not in forms):
+        errors.append("Kharos requires a Defense and a Melee ability.")
+    if cov is Covenant.VEYRA and forms.count(Form.RANGED) < 2:
+        errors.append("Veyra requires at least two Ranged abilities.")
+    if cov is Covenant.SYTH and forms.count(Form.MELEE) < 2:
+        errors.append("Syth requires at least two Melee abilities.")
+    return errors
+
+
+@dataclass(frozen=True)
+class Fragment:
+    """Tangible elite drop (Unblessed only): 'Shear Fang', 'Scribe Ink'..."""
+    name: str
+    element: Element
+    source: str
+
+
+@dataclass
+class Build:
+    """The run's progression state (separate from the physical body)."""
+    covenant: Covenant
+    slots: list[Slot]
+    rank: int = 0
+    milestones: list[str] = field(default_factory=list)
+    gold: int = 0
+    fragments: list[Fragment] = field(default_factory=list)
+    inventory: list[Item] = field(default_factory=list)
+    relics_claimed: list[str] = field(default_factory=list)
+    bonus_max_hp: int = 0
+
+    @staticmethod
+    def new(cov: Covenant, items: list[Item]) -> "Build":
+        errs = validate_loadout(items, cov)
+        if errs:
+            raise ValueError("; ".join(errs))
+        return Build(cov, [Slot(i, it.copy()) for i, it in enumerate(items)])
+
+    @property
+    def blessed(self) -> bool:
+        return self.covenant is not Covenant.UNBLESSED
+
+    @property
+    def max_hp(self) -> int:
+        return C.PLAYER_HP + self.bonus_max_hp
+
+    @property
+    def items(self) -> list[Item]:
+        return [s.item for s in self.slots]
+
+    @property
+    def abilities(self) -> list[Item]:      # 0.1 name
+        return self.items
+
+    def slot_power(self, i: int, stage: int = 0) -> float:
+        return self.slots[i].base_power(stage)
+
+    def donor_power(self, i: int) -> float:
+        return self.slots[i].item.stage(0)["power"] * C.FUSION_STRENGTH
+
+    def grant_milestone(self, milestone: str) -> bool:
+        """The ONLY way rank advances. True if a new rank was granted."""
+        if milestone not in MILESTONES or milestone in self.milestones:
+            return False
+        self.milestones.append(milestone)
+        if not self.blessed:
+            return False
+        new_rank = min(MAX_RANK, sum(1 for m in MILESTONES if m in self.milestones))
+        if new_rank > self.rank:
+            self.rank = new_rank
+            return True
+        return False
+
+    def would_be_valid(self, slot: int, item: Item) -> list[str]:
+        items = list(self.items)
+        items[slot] = item
+        return validate_loadout(items, self.covenant)
+
+
+# ==========================================================================
+# Fusion (enhanced slot) descriptions
+# ==========================================================================
+FUSION_TABLE = {
+    (Form.DEFENSE, Form.MELEE): "Reactive counter: the first meaningful block strikes back "
+                                "at the attacker with {donor} ({els}).",
+    (Form.DEFENSE, Form.RANGED): "Reactive bolt: the first meaningful block fires {donor} "
+                                 "({els}) at the attacker.",
+    (Form.DEFENSE, Form.DEFENSE): "Second layer: an inner {els} ward layer from {donor} "
+                                  "sits under the main ward; each keeps its own affinity.",
+    (Form.MELEE, Form.MELEE): "Follow-through: a second {els} strike from {donor} trails "
+                              "the main one.",
+    (Form.RANGED, Form.MELEE): "Follow-through: a {els} slash from {donor} accompanies the cast.",
+    (Form.MELEE, Form.RANGED): "Arcane rider: {donor} launches a {els} bolt with the strike.",
+    (Form.RANGED, Form.RANGED): "Arcane rider: {donor} adds a {els} bolt beside the cast.",
+    (Form.MELEE, Form.DEFENSE): "Armoured strike: a {els} guard layer from {donor} covers "
+                                "you while the strike winds up.",
+    (Form.RANGED, Form.DEFENSE): "Armoured cast: a {els} guard layer from {donor} covers "
+                                 "you while the cast winds up.",
+}
+
+
+def fusion_preview(primary: Item, donor: Item) -> str:
+    text = FUSION_TABLE[(primary.form, donor.form)]
+    els = "/".join(e.value for e in donor.elements)
+    pct = int(C.FUSION_STRENGTH * 100)
+    return text.format(donor=donor.base_name, els=els) + f" ({pct}% of {donor.base_name})"
+
+
+def damage_preview(item: Item, enhanced: bool = False, stage: int = 0) -> dict[Element, tuple]:
+    """Per target affinity: (label, value). Offense: damage; defense: durability cost."""
+    st = item.stage(stage, enhanced)
+    out = {}
+    for aff in ELEMENTS:
+        if item.offensive:
+            res = resolve_hit(st["power"], item.elements, aff)
+            out[aff] = (res.label, res.total)
+        else:
+            m = multiplier(aff, item.primary)   # incoming aff vs ward
+            out[aff] = ("IMMUNE" if m == 0 else "WEAK" if m > 1 else "BLOCK", st["power"])
+    return out
+
+
+# ==========================================================================
+# Room rewards (one choice after each ordinary room)
+# ==========================================================================
+@dataclass(frozen=True)
+class Reward:
+    kind: str                     # fuse | temper | mend | purse
+    slot: int | None = None
+
+    @property
+    def category(self) -> str:
+        return {"fuse": "fusion", "temper": "equipment", "mend": "body", "purse": "gold"}[self.kind]
+
+    def title(self, build: Build) -> str:
+        return {"fuse": f"Fuse Slot {(self.slot or 0) + 1} into Slot 3",
+                "temper": f"Temper Slot {(self.slot or 0) + 1}",
+                "mend": "Mend", "purse": "Purse"}[self.kind]
+
+    def description(self, build: Build) -> str:
+        if self.kind == "fuse":
+            return fusion_preview(build.slots[C.ENHANCED_SLOT].item, build.slots[self.slot].item)
+        if self.kind == "temper":
+            return (f"{build.slots[self.slot].item.name}: +{int(C.REWARD_TEMPER * 100)}% power "
+                    "(equipment upgrade).")
+        if self.kind == "mend":
+            return f"Heal {C.REWARD_MEND} HP."
+        return f"+{C.REWARD_PURSE} gold."
+
+
+def reward_problem(build: Build, r: Reward) -> str | None:
+    if r.kind == "fuse":
+        if r.slot not in (0, 1):
+            return "Only slots 1 and 2 can fuse into slot 3."
+        if r.slot in build.slots[C.ENHANCED_SLOT].fusion_donors:
+            return "Already fused."
+    if r.kind == "temper" and r.slot not in (0, 1, 2):
+        return "No such slot."
+    return None
+
+
+def apply_reward(build: Build, r: Reward) -> tuple[bool, float, str]:
+    problem = reward_problem(build, r)
     if problem:
         return False, 0.0, problem
     heal = 0.0
-    k = reward.kind
-    if k == "empower":
-        build.slots[reward.slot].power_mult += C.REWARD_POWER
-    elif k == "quicken":
-        build.slots[reward.slot].cooldown_mult *= C.REWARD_HASTE
-    elif k in ("attune", "dual"):
-        build.slots[reward.slot].ability = _abilities_after(build, reward)[reward.slot]
-    elif k == "fuse":
-        build.slots[C.ENHANCED_SLOT].fusion_donors.add(reward.slot)
-    elif k == "vitality":
-        build.bonus_max_hp += C.REWARD_VITALITY
-        heal = C.REWARD_VITALITY
-    elif k == "recover":
-        heal = C.REWARD_RECOVER
-    elif k == "siphon":
-        build.siphon = True
-    elif k == "abyssal":
-        build.damage_mult += C.ABYSSAL_DAMAGE
-    if k in ("dual", "siphon", "abyssal"):
-        build.forbidden_taken = True
-        build.forbidden_pending = False
+    if r.kind == "fuse":
+        build.slots[C.ENHANCED_SLOT].fusion_donors.add(r.slot)
+    elif r.kind == "temper":
+        build.slots[r.slot].item.power_mult += C.REWARD_TEMPER
+    elif r.kind == "mend":
+        heal = C.REWARD_MEND
+    elif r.kind == "purse":
+        build.gold += C.REWARD_PURSE
     return True, heal, "ok"
-
-
-def reward_pool(build: Build) -> list[Reward]:
-    pool: list[Reward] = []
-    for i in range(3):
-        pool.append(Reward("empower", i))
-        pool.append(Reward("quicken", i))
-        for e in ELEMENTS:
-            pool.append(Reward("attune", i, e))
-    for d in (0, 1):
-        pool.append(Reward("fuse", d))
-    pool.append(Reward("vitality"))
-    return [r for r in pool if reward_problem(build, r) is None]
 
 
 def generate_rewards(build: Build, rng: random.Random, count: int = 3,
                      require_fusion: bool = False) -> list[Reward]:
-    """Pick `count` valid rewards from distinct categories where possible.
-
-    Always returns `count` cards: if the valid pool runs dry, "Recover" fills in,
-    so the reward screen can never softlock.
-    """
-    pool = reward_pool(build)
+    pool = [Reward("fuse", d) for d in (0, 1)] + [Reward("temper", i) for i in range(3)]
+    pool += [Reward("mend"), Reward("purse")]
+    pool = [r for r in pool if reward_problem(build, r) is None]
     by_cat: dict[str, list[Reward]] = {}
     for r in pool:
         by_cat.setdefault(r.category, []).append(r)
@@ -626,29 +682,7 @@ def generate_rewards(build: Build, rng: random.Random, count: int = 3,
     if require_fusion and "fusion" in cats:
         cats.remove("fusion")
         cats.insert(0, "fusion")
-    chosen: list[Reward] = []
-    for cat in cats:
-        if len(chosen) >= count:
-            break
-        chosen.append(rng.choice(by_cat[cat]))
-    leftovers = [r for r in pool if r not in chosen]
-    rng.shuffle(leftovers)
-    while len(chosen) < count and leftovers:
-        chosen.append(leftovers.pop())
+    chosen = [rng.choice(by_cat[c]) for c in cats[:count]]
     while len(chosen) < count:
-        chosen.append(Reward("recover"))
+        chosen.append(Reward("mend"))
     return chosen
-
-
-def generate_forbidden(build: Build, rng: random.Random) -> list[Reward]:
-    """Up to three forbidden options for the Unblessed; always at least one."""
-    duals = [Reward("dual", i, e) for i in range(3) for e in ELEMENTS]
-    duals = [r for r in duals if reward_problem(build, r) is None]
-    options: list[Reward] = []
-    if duals:
-        options.append(rng.choice(duals))
-    for kind in ("siphon", "abyssal"):
-        r = Reward(kind)
-        if reward_problem(build, r) is None:
-            options.append(r)
-    return options
