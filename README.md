@@ -1,26 +1,44 @@
-# Crown of the Three Hands — Bounty prototype 0.2
+# Crown of the Three Hands — V1.0 playtest build
 
-An experimental Python 3.12/Pygame action roguelite based on Rock/Paper/Scissors for IS2053 Programming I.
+IS2053 Programming I bounty project. This is a playable release candidate for teammate testing, not the final submission. The original console game in final_project/ and V0.2 in prototype/ are preserved.
 
-This branch contains the graphical bounty prototype. The original console game is preserved in `final_project/`; the submitted `main` branch is unchanged. This is a development preview, not a final academic release.
+## Quick start (Windows)
 
-## Play
-
-From the repository root, using Python 3.12:
+Use Python 3.12. Open PowerShell in this repository's root (the folder containing launch_game.bat).
 
 ```powershell
-python -m pip install -r prototype/requirements.txt
-python -m prototype
+python -m pip install -r prototype_v3/requirements.txt
+python -m prototype_v3
 ```
 
-Watch the scripted player pilot: `python -m prototype --autoplay --covenant veyra`.
+After dependencies are installed, double-click launch_game.bat to launch V1. No online account or external asset download is required. To update a Git clone, use git switch Bounty and git pull.
 
-See [game guide and controls](prototype/README.md) and [historical test results](prototype/TEST_RESULTS.md). Run `python -m pytest prototype/tests -v -p no:cacheprovider` to verify the build. Prior testing reported 229 passes on Linux headless; this public transfer verifies source integrity, not a new runtime or Windows playtest.
+## Controls
 
-## Original console game
+| Input | Action |
+|---|---|
+| WASD / arrows | Move |
+| Mouse | Aim |
+| Left mouse | Melee weapon |
+| Right mouse | Rock tool (hold shield; other tools activate) |
+| Q / E | Two equipped spells |
+| Space | Dash |
+| F | Interact |
+| Tab | Inventory |
+| Esc | Pause / close menu |
+| F3 | Hitboxes |
+| F5 | Toggle hit-stop |
 
-From the repository root: `cd final_project`, then `python game.py`.
+New Game starts the campaign. Training and the optional tutorial explain combat. The old duel laboratory is available via python -m prototype_v3 --arena; spectator mode via --autoplay. The earlier graphical prototype is python -m prototype; the original game is cd final_project then python game.py.
 
-## Credits
+## Playtest focus
 
-Original course core preserved. Bounty design by project owner with ChatGPT assistance; prototype implementation and historical tests by Claude Code. Pygame and pytest are dependencies. Prototype graphics and audio are procedural.
+Try the tutorial, a covenant, a store/workshop/library hut, a guardian, save and continue, and the final stages if time allows. Please report your route, level, gear, expected behavior, actual behavior and screenshots or traceback if there is a bug. Avoid sharing personal save information publicly.
+
+Saves are local, under %LOCALAPPDATA%/CrownOfTheThreeHands/save.json on Windows. Quitting during combat restores the last safe checkpoint. New Game can overwrite the active save after confirmation. An interruption before claiming a guardian relic may currently lose the reward choice; complete the reward dialogue before quitting.
+
+## Test and credit notes
+
+Developer implementation commit: 55f8ba2. Claude reported 127 passing tests in a headless Linux environment, including campaign traversal with test-only victory shortcuts and one real combat smoke. No independent Windows or human balance test yet. This public transfer verifies file integrity, not runtime. Optional visual polish, audio and some spells/runes are unfinished. To run tests: python -m pytest -q prototype_v3/tests.
+
+Bounty design, narrative and art preparation by project owner with ChatGPT assistance; implementation and historical testing by Claude Code. See prototype_v3/LICENSES.md for asset provenance. The course core is unchanged.

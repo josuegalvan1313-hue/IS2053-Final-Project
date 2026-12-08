@@ -1,0 +1,498 @@
+{
+  "title": "Crown of the Three Hands",
+  "intro": [
+    "In the kingdom of Asterfall, every house keeps a lantern in its window. It is a promise that no traveler will be turned away.",
+    "The priests say the Three Hands created the world: Kharos gave it stone, Veyra gave it language, and Syth gave it motion.",
+    "Yet beneath the kingdom lies a Crown older than its temples. Its power once flowed freely through the land.",
+    "During the Age of Fracture, the three gods gathered that power into one Crown to end a calamity. Their covenant saved Asterfall, but the seal was never opened again.",
+    "Every generation the Crown demands a new champion. The gates open, a pilgrim enters, and the kingdom waits. None have returned with the Crown.",
+    "Now the lamps of Asterfall are fading. The trial opens once more, and you have chosen to answer."
+  ],
+  "hub": [
+    {
+      "speaker": "The Archivist",
+      "text": "Welcome to Lantern Rest. I keep the names of those who entered, not just the names of those who won."
+    },
+    {
+      "speaker": "Player",
+      "text": "Why does the Crown need another champion?"
+    },
+    {
+      "speaker": "The Archivist",
+      "text": "That is the question the temples refuse to answer. The old records disagree. Seek the seals beneath the earth and decide for yourself."
+    },
+    {
+      "speaker": "Mara, Keeper of the Lantern",
+      "text": "Before you leave, practice in the training circle. Take a blade, a shield and a spell. No patron can teach you everything."
+    },
+    {
+      "speaker": "The Archivist",
+      "text": "Choose a covenant if you wish. Its gifts are real, but so are its terms. You may also walk without a patron."
+    }
+  ],
+  "routes": {
+    "kharos": {
+      "name": "Kharos — Hand of Stone",
+      "choose": "I held the mountains together during the Fracture. I will teach you to hold what others would abandon. But promise me: power must protect, not possess.",
+      "rank1": "You endured the Vault. Let the force you hold become a new answer.",
+      "rank2": "A wall need not be still. Carry the mountain with you.",
+      "ending": [
+        "Kharos: I mistook a locked door for a shelter. You have shown me the difference.",
+        "You return to Asterfall as the Hand of Stone. With the Crown's seal released from the trial, its halls become a sanctuary, maintained by mortal hands.",
+        "Mara lights a lantern for Bastion. The Archivist writes his name beside yours, not beneath the list of failures.",
+        "The kingdom chooses protection without surrendering freedom."
+      ],
+      "doubt": "Kharos: I remember the people we saved. I have spent centuries forgetting the cost of keeping them safe."
+    },
+    "veyra": {
+      "name": "Veyra — Hand of Script",
+      "choose": "I preserved the language of creation when the world began to unravel. Accept my covenant, and I shall teach you to read what others cannot see. Never let certainty replace curiosity.",
+      "rank1": "You have read the first inscription. Now learn to connect what was separated.",
+      "rank2": "The archive is yours to rewrite. Let one spell become the beginning of another.",
+      "ending": [
+        "Veyra: I thought knowledge needed a keeper. I had forgotten that it needs readers.",
+        "You return to Asterfall as the Hand of Script. The sealed library opens, and the Crown's knowledge becomes the inheritance of the people.",
+        "Mara brings a lantern to the library. The Archivist gives his final lesson, then hands the ledger to a child who wishes to learn.",
+        "The kingdom chooses understanding over secrecy."
+      ],
+      "doubt": "Veyra: I preserved every record except the one that would have challenged my authority. There is no wisdom in such an archive."
+    },
+    "syth": {
+      "name": "Syth — Hand of the Blade",
+      "choose": "I set the world in motion, yet the Crown made even my champions stand still. Take my covenant and learn the rhythm of freedom. You must never mistake haste for purpose.",
+      "rank1": "You have found the rhythm beneath the trial. Follow it without hesitation.",
+      "rank2": "A true path is not given. It is made in the moment you choose.",
+      "ending": [
+        "Syth: I will not ask you to kneel. A vow kept freely is worth more than a thousand chains.",
+        "You return to Asterfall as the Hand of the Blade. The trial ends, its barriers dissolve, and the roads beyond the kingdom open again.",
+        "Mara takes the first caravan beyond the gate. The Archivist records the Severed Champion's real name: Ilyan.",
+        "The kingdom chooses freedom without forgetting responsibility."
+      ],
+      "doubt": "Syth: I preached freedom, then let my champions guard a prison. I owe them more than another oath."
+    },
+    "unblessed": {
+      "name": "The Unblessed",
+      "choose": "The Archivist: Then your path belongs to you. The dungeon contains echoes of powers older than any covenant. Discover them, and decide what deserves to endure.",
+      "rank1": "Archivist: The champion's power did not disappear. You can carry its echo without swearing a vow.",
+      "rank2": "Archivist: The inscriptions speak of a time before the gods. Their power was never theirs alone.",
+      "ending": [
+        "Warden: There is no fourth god. There was always a fourth choice.",
+        "You refuse to bind the Crown to any single hand. Its power returns to the wells beneath Asterfall, where mortals first discovered it.",
+        "The temples fall quiet. Kharos, Veyra and Syth remain, but their gifts are no longer the price of entering the world.",
+        "Mara raises a lantern at the gate. The Archivist closes the ledger of champions and opens a new book: The Names of Those Who Returned.",
+        "For the first time, the gates remain open. The future is not a gift. It is a choice."
+      ],
+      "doubt": "The Archivist: The old oath was meant to end a catastrophe, not to last forever. No god can make your decision for you."
+    }
+  },
+  "floors": {
+    "vault": {
+      "enter": [
+        "The Stone Vault was once a refuge for people displaced by the Fracture.",
+        "Its walls were built to keep the storm outside. Long after the storm passed, the doors remained locked."
+      ],
+      "clear": [
+        "The way to The Forgotten Refuge opens."
+      ]
+    },
+    "archive": {
+      "enter": [
+        "The Living Archive contains records of the first covenant. Many pages have been replaced by official accounts.",
+        "The Archivist's voice echoes from a memory crystal: Listen to the gaps between the words."
+      ],
+      "clear": [
+        "The way to The Forbidden Library opens."
+      ]
+    },
+    "court": {
+      "enter": [
+        "The Severed Court is filled with the banners of the champions who never returned.",
+        "Each banner carries a name. Each name is crossed out and replaced by a title."
+      ],
+      "clear": [
+        "The way to The Hall of Lost Champions opens."
+      ]
+    },
+    "sanctum": {
+      "enter": [
+        "Three statues watch a fourth empty pedestal. The Warden stands beside the Crown, its oath nearly exhausted.",
+        "Warden: The three seals have opened. The Crown cannot be freed until one divine hand relinquishes its claim."
+      ],
+      "boss": [
+        "Warden: The gods are waiting. Speak to the hand that must answer for its oath."
+      ],
+      "clear": [
+        "Warden: The oath has been answered. I can finally rest.",
+        "The last seal opens. The lanterns of Asterfall grow brighter. The Crown is yours to shape."
+      ]
+    },
+    "bastion_arena": {
+      "enter": [
+        "The seal ahead holds the last memory of this region."
+      ],
+      "boss": [
+        "Bastion: Halt, pilgrim. I was appointed to keep the refuge safe.",
+        "Player: Safe from what?",
+        "Bastion: The storm. The Crown. Those who would open its doors. I no longer know which came first."
+      ],
+      "clear": [
+        "Bastion: I remember now. The people wanted to leave. I was afraid to let them.",
+        "Player: A shelter is not a prison.",
+        "The first seal breaks. An inscription bears the names of mortal builders: THE CROWN WAS BUILT BY MORTAL HANDS."
+      ],
+      "phase2": [
+        "Bastion: I have stood here so long that even the stones remember my oath."
+      ]
+    },
+    "scribe_arena": {
+      "enter": [
+        "The seal ahead holds the last memory of this region."
+      ],
+      "boss": [
+        "Scribe of Echoes: I was ordered to preserve the truth. Then I was ordered to preserve the gods' version of it.",
+        "Player: Which version are you protecting now?",
+        "Scribe: I have spent so long copying that I have forgotten how to choose."
+      ],
+      "clear": [
+        "Scribe: Take the original record. The Crown was a temporary seal. It was never meant to decide who deserved power.",
+        "The second seal breaks. The account reveals that the gods kept the Crown closed after the Fracture ended, fearing another calamity.",
+        "They were not always tyrants. But their fear became law."
+      ],
+      "phase2": [
+        "Scribe: The old names answer me still. Listen, and you will hear the voices the archive tried to silence."
+      ]
+    },
+    "ilyan_arena": {
+      "enter": [
+        "The seal ahead holds the last memory of this region."
+      ],
+      "boss": [
+        "Severed Champion: I entered as Ilyan, a messenger from the northern roads. I accepted a covenant to help my village.",
+        "Player: What became of your village?",
+        "Severed Champion: I never learned. The Crown named me champion, then asked me to guard the next trial. I have forgotten the color of the sky."
+      ],
+      "clear": [
+        "Ilyan: If you return, tell them I tried. And tell them that keeping an oath can never mean forgetting why you made it.",
+        "The final seal breaks. The champions' echoes drift toward the sanctum, where their promises have gathered for centuries."
+      ],
+      "phase2": [
+        "Ilyan: No more titles. Just you and me, pilgrim."
+      ]
+    },
+    "refuge": {
+      "enter": [
+        "Small rooms open onto an abandoned common hall. Lantern hooks line the walls, but the doors have no handles on the inside.",
+        "Mara's family stories were true. This was a home before it became a trial."
+      ],
+      "clear": [
+        "Beyond the refuge stands Bastion's sanctuary. A last lantern still burns."
+      ]
+    },
+    "library": {
+      "enter": [
+        "Behind a concealed doorway lie the original records of the Fracture. These books bear mortal signatures rather than divine seals.",
+        "The truth was not destroyed. Someone chose to hide it."
+      ],
+      "clear": [
+        "The Scribe waits in a chamber where the first oath was written."
+      ]
+    },
+    "champions": {
+      "enter": [
+        "The banners give way to small alcoves filled with keepsakes: a child's drawing, a traveler's map, a letter never delivered.",
+        "The champions were people before they became titles."
+      ],
+      "clear": [
+        "At the end of the hall, Ilyan waits for the last trial he hopes to witness."
+      ]
+    }
+  },
+  "defeat": [
+    "The lantern dims. The Archivist closes the book.",
+    "The trial remembers your journey. Another expedition awaits."
+  ],
+  "credits": [
+    "Crown of the Three Hands",
+    "A bounty project for IS2053 Programming I",
+    "Game direction and playtesting: Josue Galvan",
+    "Implementation: Claude; design, content, review and additional art support: ChatGPT",
+    "Asset credits: see LICENSES.md and in-game credits."
+  ],
+  "world_lore": [
+    {
+      "id": "age_dawn",
+      "title": "The Age of Dawn",
+      "text": "The oldest records describe three forces, not three kings: matter, meaning and motion. Mortals learned to shape them into shelter, language and craft. The Three Hands emerged as guardians of these discoveries."
+    },
+    {
+      "id": "age_fracture",
+      "title": "The Age of Fracture",
+      "text": "A great instability spread through Asterfall's wells of power. The Three Hands and mortal builders created the Crown as a seal, hoping to restore the land while its people rebuilt."
+    },
+    {
+      "id": "age_oaths",
+      "title": "The Age of Oaths",
+      "text": "When the crisis ended, the gods feared opening the seal. What had been a temporary agreement became a permanent covenant. The trial was established to select its keepers."
+    },
+    {
+      "id": "age_lanterns",
+      "title": "The Age of Lanterns",
+      "text": "As the Crown's seal weakened, the wells grew dim. Pilgrims entered the trials to restore them. The Lantern Keepers recorded the names of those who never returned."
+    }
+  ],
+  "npc_dialogue": {
+    "archivist": {
+      "first": [
+        "I used to believe every line in the temple's history. Then I found my own teacher's name missing from the ledger."
+      ],
+      "after_vault": [
+        "Mortal builders. I suspected it. If their names were removed, what else was erased?"
+      ],
+      "after_archive": [
+        "The original record explains the fear, not the centuries of silence. You can understand the gods without agreeing with them."
+      ],
+      "after_court": [
+        "Ilyan. I knew that name from an old letter. I will write it down before I forget."
+      ],
+      "after_victory": [
+        "There is an empty page at the end of this ledger. I had hoped to live long enough to fill it."
+      ]
+    },
+    "merchant": {
+      "first": [
+        "Name's Mara. I keep the lantern lit and the supplies stocked. Don't spend your last coin on pride."
+      ],
+      "shop_open": [
+        "Take a look. Every item has its purpose."
+      ],
+      "purchase": [
+        "A good tool is worth more than a grand promise."
+      ],
+      "insufficient": [
+        "Not enough gold. The shelves will still be here."
+      ],
+      "after_vault": [
+        "My grandfather used to tell stories of a refuge beneath the mountain. Perhaps we'll see its doors open again."
+      ],
+      "after_archive": [
+        "I never learned to read the old script. Maybe the next generation will have the chance."
+      ],
+      "after_court": [
+        "The northern road is the one my family came from. If you meet a traveler from there, tell them we still keep a lantern lit."
+      ]
+    },
+    "smith": {
+      "first": [
+        "I am Orin. A good tool has a purpose; a rune gives it another. I can inscribe one rune into each piece of equipment."
+      ],
+      "upgrade": [
+        "There. Try its new behavior in the training circle before entering the trial."
+      ],
+      "replace": [
+        "A new inscription replaces the old one. Choose carefully."
+      ]
+    },
+    "librarian": {
+      "first": [
+        "I am Neri, keeper of the Lantern Library. A spell learned is a spell kept. Bind two to your hands before you enter the trial."
+      ],
+      "learn": [
+        "The page is yours. You may return to change the spells you carry."
+      ],
+      "equip": [
+        "Two spells, two different ideas. Make them your own."
+      ]
+    }
+  },
+  "encounter_dialogue": {
+    "vault_gate": "Gate Sentinel: The refuge admits those who honor its seal.",
+    "vault_hall": "Stone Duelist: A title is all I have left.",
+    "archive_pages": "Wandering Script: The words have forgotten their meaning.",
+    "archive_echo": "Echo Duelist: Every oath leaves an echo.",
+    "court_banner": "Banner Rival: Do you carry a name or a title?",
+    "court_ring": "Court Warden: The last seal awaits."
+  },
+  "lore_pickups": [
+    {
+      "id": "vault_lore",
+      "floor": "refuge",
+      "position": [
+        570,
+        570
+      ],
+      "title": "The Builder's Mark",
+      "text": "A fragment of a ledger names seven mortal artisans. The official inscription names only the gods."
+    },
+    {
+      "id": "archive_lore",
+      "floor": "library",
+      "position": [
+        760,
+        570
+      ],
+      "title": "The Unedited Oath",
+      "text": "When the danger has passed, return the power to the wells. The final sentence has been struck through."
+    },
+    {
+      "id": "court_lore",
+      "floor": "champions",
+      "position": [
+        560,
+        580
+      ],
+      "title": "Ilyan's Letter",
+      "text": "I promised to bring something home from the trial. I hope the road is still open when I return."
+    }
+  ],
+  "tutorial": {
+    "title": "The Lantern Lessons",
+    "optional": true,
+    "repeatable": true,
+    "location": "Lantern Rest training circle",
+    "notes": "Safe scene or existing training arena with no persistent HP/gold loss. Use ordinary Command/events. No new combat mechanics. Skip button always available; lesson events are recorded locally, never gate campaign completion.",
+    "steps": [
+      {
+        "id": "move",
+        "speaker": "Mara",
+        "text": "First, walk around the marked circle. Use WASD to move and the mouse to aim.",
+        "complete": "player moves a short distance"
+      },
+      {
+        "id": "attack",
+        "speaker": "Mara",
+        "text": "Try your weapon with left click. Press again during its follow-up window to see the sequence.",
+        "complete": "attack_start then optional second stage"
+      },
+      {
+        "id": "guard",
+        "speaker": "Mara",
+        "text": "Your starter Rock tool is a shield: hold right click to guard. A wall or runestone slingshot instead activates its own ability on right click. Those tools cannot parry.",
+        "complete": "guard_up; parry demonstration optional"
+      },
+      {
+        "id": "dash",
+        "speaker": "Mara",
+        "text": "Space lets you dash. Watch its recovery indicator before using it again.",
+        "complete": "dash"
+      },
+      {
+        "id": "spell",
+        "speaker": "Mara",
+        "text": "Q and E activate your two equipped spells. Try the starter Arcane Bolt and Rune Glyph; learn and swap spells at Neri's library.",
+        "complete": "cast event; both spell examples explained"
+      },
+      {
+        "id": "interact",
+        "speaker": "The Archivist",
+        "text": "F speaks to people and opens nearby interactions. Tab shows your inventory, Escape pauses, F3 shows hitboxes, and F5 toggles hit-stop.",
+        "complete": "acknowledge"
+      },
+      {
+        "id": "finish",
+        "speaker": "Mara",
+        "text": "Visit Mara's store, Orin's workshop and Neri's library. Choose your tools and covenant, then enter the trial when ready.",
+        "complete": "acknowledge"
+      }
+    ]
+  },
+  "dialogue_contract": {
+    "format": "Keep all previous keys; new keys are additive. Strings are individual dialogue pages; speaker/text objects use explicit speaker. For strings with speaker prefix, parse first colon only if recognized speaker, otherwise narration. Use one reusable noncombat dialogue overlay: next/skip/close, wrap text, pause sim, no action inputs leaking on dismissal.",
+    "triggers": [
+      "intro on New Game once",
+      "hub on first entry",
+      "routes.choose on selection",
+      "floor enter on first entry",
+      "encounter_dialogue once at encounter entry if feasible",
+      "floors.boss before boss",
+      "floors.clear after boss",
+      "routes.rank1/rank2 on milestones",
+      "routes.ending after final victory",
+      "npc_dialogue on interaction/context",
+      "lore_pickups when claiming existing treasure (no new map coordinates needed)",
+      "guardian floor boss/clear dialogue; guardian 1 and 2 milestones only",
+      "routes.doubt after ilyan_arena clear",
+      "divine_choice at sanctum (Unblessed chooses; blessed auto-selected patron)",
+      "divine_finales[selected_god].boss, phase2, phase3, clear at corresponding triggers",
+      "sanctum.clear then route ending; for Unblessed prepend chosen god's concluding line",
+      "guardian phase2 once at threshold",
+      "relic_dialogue when Unblessed inspects/claims reward",
+      "hut intro from campaign.huts when entering corresponding service"
+    ],
+    "priority": "Main plot, mandatory boss lines, route endings and tutorial P0. Optional lore journal and extra contextual dialogue P1; use same overlay and existing treasure to minimize work. Persist story flags, not individual page index; don't block progression on dialogue replay. Divine selection and god-specific dialogue P0. Guardian phase lines and service introductions use existing overlay/menu; no extra engine."
+  },
+  "divine_finales": {
+    "god_kharos": {
+      "name": "Kharos, Hand of Stone",
+      "boss": [
+        "Kharos: I closed the gates to save the kingdom. Would you open them knowing the danger that once lay outside?",
+        "Player: Protection cannot be a promise that no one is allowed to leave.",
+        "Kharos: Then prove that I may trust the hand that opens them."
+      ],
+      "phase2": [
+        "Kharos: I remember the faces of the people in the refuge. They were waiting for me to let them go."
+      ],
+      "phase3": [
+        "Kharos: Let the last wall fall. Show me that shelter can exist without chains."
+      ],
+      "clear": [
+        "Kharos: You have carried the weight of my oath. I release my claim to the Crown."
+      ]
+    },
+    "god_veyra": {
+      "name": "Veyra, Hand of Script",
+      "boss": [
+        "Veyra: The truth can divide a kingdom as easily as it can save one. I chose what it was ready to know.",
+        "Player: Knowledge is not yours to ration.",
+        "Veyra: Then show me that a story can survive without its author."
+      ],
+      "phase2": [
+        "Veyra: I can still recite the words I erased. I never stopped remembering them."
+      ],
+      "phase3": [
+        "Veyra: I cannot write the next page for you. Let it be unwritten."
+      ],
+      "clear": [
+        "Veyra: The record belongs to its readers. I release my claim to the Crown."
+      ]
+    },
+    "god_syth": {
+      "name": "Syth, Hand of the Blade",
+      "boss": [
+        "Syth: Every road I opened eventually led back to the Crown. I thought a champion could set the others free.",
+        "Player: No road is free if its destination has already been chosen.",
+        "Syth: Then show me a path that is yours."
+      ],
+      "phase2": [
+        "Syth: Ilyan asked me for freedom. I gave him a title instead."
+      ],
+      "phase3": [
+        "Syth: There is no final lesson. Only the choice to leave."
+      ],
+      "clear": [
+        "Syth: Walk your own road. I release my claim to the Crown."
+      ]
+    }
+  },
+  "divine_choice": {
+    "kharos": "Kharos: I offer protection. Will you show me how to protect without possessing?",
+    "veyra": "Veyra: I offer knowledge. Will you show me what I was wrong to hide?",
+    "syth": "Syth: I offer freedom. Will you show me a road beyond the Crown?"
+  },
+  "unblessed_finale_lines": {
+    "god_kharos": "Kharos: A shelter belongs to those who live within it, not the one who built its walls.",
+    "god_veyra": "Veyra: A truth belongs to those who seek it, not the one who first spoke it.",
+    "god_syth": "Syth: A road belongs to those who walk it, not the one who first opened it."
+  },
+  "relic_dialogue": {
+    "bastion_shield": [
+      "Archivist: Bastion's Aegis remembers the shelter he once protected. Carry it if you wish."
+    ],
+    "echo_tome": [
+      "Scribe: These echoes are not slaves. They are memories willing to answer a call. Let them rest when their work is done.",
+      "Archivist: The art is called Echo Necromancy. You can learn it without a covenant."
+    ],
+    "champion_blade": [
+      "Ilyan: Take my blade, if you choose. Let it travel farther than I did."
+    ]
+  }
+}

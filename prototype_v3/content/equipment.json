@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "notes": "Latest owner specification. All names, behavior and prices are game-design starting points. Keep legacy V3.1 IDs and default behavior in training; campaign presentation maps swift to sword and heavy to hammer, and equipment class metadata replaces name-based detection. Four fixed equipped slots; two different spells. All basic catalog items are legal for every route, with covenant-specific signature powers still exclusive. No real-world weapon simulation.",
+  "slots": [
+    {
+      "id": "weapon",
+      "discipline": "scissors",
+      "input": "LMB",
+      "count": 1
+    },
+    {
+      "id": "rock",
+      "discipline": "rock",
+      "input": "RMB",
+      "count": 1
+    },
+    {
+      "id": "spell_q",
+      "discipline": "paper",
+      "input": "Q",
+      "count": 1
+    },
+    {
+      "id": "spell_e",
+      "discipline": "paper",
+      "input": "E",
+      "count": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "swift",
+      "name": "Wayfarer's Sword",
+      "slot": "weapon",
+      "price": 30,
+      "available_act": 0,
+      "behavior": "Existing V3.1 swift sequence, same timing and hitboxes; use sword art."
+    },
+    {
+      "id": "heavy",
+      "name": "Granite Hammer",
+      "slot": "weapon",
+      "price": 45,
+      "available_act": 0,
+      "behavior": "Reuse existing V3.1 heavy sequence and impact feedback; hammer art rather than heavy blade."
+    },
+    {
+      "id": "spear",
+      "name": "Astral Spear",
+      "slot": "weapon",
+      "price": 45,
+      "available_act": 0,
+      "behavior": "New narrow elongated fantasy attack arc with two distinct sequence stages. Use existing Stage data and ordinary hit pipeline. No special collision engine."
+    },
+    {
+      "id": "kite",
+      "name": "Kite Shield",
+      "slot": "rock",
+      "price": 25,
+      "available_act": 0,
+      "behavior": "Existing held guard and timed parry. Only this basic Rock item sets ordinary guarding state."
+    },
+    {
+      "id": "wall",
+      "name": "Boulder Wall",
+      "slot": "rock",
+      "price": 40,
+      "available_act": 0,
+      "behavior": "RMB summons one visibly temporary stationary magical barrier in the arena. Stops ordinary incoming game bolts and blocks swing contact through its shape using existing line-of-sight geometry. Own actor can move around it. No held guard or parry. Finite lifetime, cooldown, and one per owner. Placement must not obstruct exits or softlock the arena; if invalid do not spend cooldown. Clear on transition."
+    },
+    {
+      "id": "sling",
+      "name": "Runestone Slingshot",
+      "slot": "rock",
+      "price": 40,
+      "available_act": 0,
+      "behavior": "RMB activates a stylized floating runestone projectile via existing game bolt effect and shared action pipeline. Own cooldown, visible windup and recovery. No guard meter protection or parry with this item. Held RMB must not repeatedly launch without ordinary activation eligibility."
+    }
+  ],
+  "spells": [
+    {
+      "id": "bolt",
+      "name": "Arcane Bolt",
+      "price": 0,
+      "starter": true,
+      "available_act": 0,
+      "behavior": "Existing V3.1 bolt."
+    },
+    {
+      "id": "glyph",
+      "name": "Rune Glyph",
+      "price": 0,
+      "starter": true,
+      "available_act": 0,
+      "behavior": "Existing delayed V3.1 glyph."
+    },
+    {
+      "id": "frost_ring",
+      "name": "Frost Ring",
+      "price": 25,
+      "available_act": 0,
+      "behavior": "A short-lived ice-blue magical circle centered on caster with one finite contact per target. Reuse glyph effect, range and cooldown rules; no permanent status stack."
+    },
+    {
+      "id": "starfall",
+      "name": "Starfall",
+      "price": 35,
+      "available_act": 1,
+      "behavior": "A bright, visibly telegraphed delayed celestial circle at cursor. Reuse glyph effect; larger area and longer telegraph than ordinary glyph."
+    },
+    {
+      "id": "twin_wisp",
+      "name": "Twin Wisps",
+      "price": 35,
+      "available_act": 1,
+      "behavior": "One cast emits two distinct small magical orbs using shared bolt effect. Fixed total cast budget, once each per target; no recursive duplication."
+    },
+    {
+      "id": "returning_star",
+      "name": "Returning Star",
+      "price": 45,
+      "available_act": 2,
+      "behavior": "A visible magical projectile reverses once after its outward phase. Bound lifetime and at most one contact per target per direction; no recursive return. P1 if credit limited."
+    }
+  ],
+  "workshop": {
+    "currency": "gold",
+    "policy": "One permanent socket per owned non-consumable physical item for V1. Choose an eligible upgrade for that item; explicit paid replacement allowed with preview (do not stack upgrades), never overwrite inventory without confirmation. Keep upgrades on unequipped items. Inherit no upgrade when claiming another base item. A rune effect is additive or meaningful alternate action, not just damage. Relics may have intrinsic effects but no workshop socket for V1. Paper upgrades optional P1; library remains primary magic progression.",
+    "upgrades": [
+      {
+        "id": "crescent_rune",
+        "name": "Crescent Rune",
+        "cost": 35,
+        "available_act": 0,
+        "eligible": [
+          "swift",
+          "heavy",
+          "spear"
+        ],
+        "trigger": "legal final stage release",
+        "effect": "Emit one short-lived fantasy crescent projectile in addition to normal sequence effect. Reuse existing bolt collision; no recursion; one per sequence, preserve ordinary attack commitment."
+      },
+      {
+        "id": "quickstep_rune",
+        "name": "Quickstep Rune",
+        "cost": 35,
+        "available_act": 0,
+        "eligible": [
+          "swift",
+          "spear"
+        ],
+        "trigger": "sequence selection",
+        "effect": "Unlock an alternate compact two-stage sequence with distinct visual cue and shorter commitment. Use shared Stage definitions; preserve deliberate recovery, no infinite cancel. This is an actual moveset change, not an attack-speed multiplier."
+      },
+      {
+        "id": "aftershock_rune",
+        "name": "Aftershock Rune",
+        "cost": 40,
+        "available_act": 1,
+        "eligible": [
+          "heavy",
+          "spear"
+        ],
+        "trigger": "completed final stage",
+        "effect": "Place one small visible delayed magical ring near the virtual contact area. Existing glyph effect, finite lifetime, once per sequence; normal swing remains."
+      },
+      {
+        "id": "mirror_rune",
+        "name": "Mirror Rune",
+        "cost": 35,
+        "available_act": 0,
+        "eligible": [
+          "kite"
+        ],
+        "trigger": "successful parry",
+        "effect": "Add one visible magical return pulse toward the cursor via shared projectile effect. Parry still negates the original hit; no recursive reflection, owner/team assigned correctly."
+      },
+      {
+        "id": "lantern_rune",
+        "name": "Lantern Rune",
+        "cost": 40,
+        "available_act": 1,
+        "eligible": [
+          "kite"
+        ],
+        "trigger": "guard release after successful block",
+        "effect": "Create one temporary single-contact ward, short expiry; cannot stack with other wards; shared damage pipeline consumes once."
+      },
+      {
+        "id": "echo_wall",
+        "name": "Echo Wall",
+        "cost": 35,
+        "available_act": 0,
+        "eligible": [
+          "wall"
+        ],
+        "trigger": "wall expires normally",
+        "effect": "Wall leaves one brief non-solid magical rune circle at its location, existing glyph effect. No effect from canceled/invalid placement or map transition."
+      },
+      {
+        "id": "gate_rune",
+        "name": "Gate Rune",
+        "cost": 40,
+        "available_act": 1,
+        "eligible": [
+          "wall"
+        ],
+        "trigger": "wall activation",
+        "effect": "Make the summoned barrier a pair of short separate segments with a visible gap. Keep bounded total duration and collider count; no trapping or persistent obstruction. P1 if geometry work threatens release."
+      },
+      {
+        "id": "orbit_rune",
+        "name": "Orbit Rune",
+        "cost": 35,
+        "available_act": 0,
+        "eligible": [
+          "sling"
+        ],
+        "trigger": "legal Rock activation",
+        "effect": "Replace ordinary single runestone visual with a pair of small magical orbs using the same shared projectile effect. Total effect budget bounded; no shield/parry benefit."
+      },
+      {
+        "id": "recall_rune",
+        "name": "Recall Rune",
+        "cost": 40,
+        "available_act": 1,
+        "eligible": [
+          "sling"
+        ],
+        "trigger": "legal Rock activation",
+        "effect": "Runestone returns once via the same reusable returning projectile handler as Returning Star; P1 if not available."
+      }
+    ]
+  },
+  "library": {
+    "policy": "Learn spell once for listed gold (starter bolt and glyph already learned). Equip any two distinct learned spell IDs into Q and E for free at a library or safe inventory. No duplicate spell or switching mid-combat, no permanent lost spell when replaced. Preview behavior, cooldown and cost. Unlock stock by act reached, never require purchase for progression."
+  },
+  "compatibility": {
+    "legacy": "Old training Loadout.weapon/shield/spells remains valid; adapt campaign equipment into runtime. Rock slot may be non-shield; use capability checks rather than assuming shield exists; only kite or shield relic enables guarding. Don't change old duel control defaults. Preserve internal heavy key; don't rely on display name for AI style.",
+    "kharos": "All Rock variants legal, including slingshot. Guard-based bonuses do not create free guarding. Resolve from successful guard/parry for shield, a wall blocking a hostile effect for wall, and a successful ordinary dash dodge for slingshot. Rank1 after a qualifying event, next valid action gains the covenant's bounded magic effect; retain rank2 ward with short expiry, not a permanent shield. No rank XP. Avoid granting guard stats or parry on wall/sling.",
+    "veyra": "All Paper combinations legal, even without Rune Glyph or Arcane Bolt. First distinct legal spell cast creates a visible temporary script anchor at the spell effect location; next distinct spell can interact with it using one existing glyph/bolt effect. Rank1 up to two anchors with bounded link; rank2 capped echo consumes link. No forced starter spells or recursive effect.",
+    "syth": "All melee variants legal; Flow follows successful ordinary dodge/parry and completed legal sequences, not sword-specific stage counts. A wall or slingshot never counts as parry. No unlimited movement or action cancellation.",
+    "unblessed": "Only Unblessed may claim Bastion's Aegis (Rock shield), Echo Necromancy (learned Paper spell, equip Q/E), Ilyan's Edge (Scissors sword). Relics occupy existing slots; no separate minion subsystem. Ordinary gear remains legal."
+  }
+}

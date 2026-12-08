@@ -1,0 +1,1607 @@
+{
+  "schema": 1,
+  "notes": "Owner revision: six 1280x720 exploration levels, three distinct guardian arena maps, one route-selected divine arena. Fixed order via floors list. Each exploration map has one required and one optional encounter; optional fights/treasure never gate exit. Guardian and divine encounter must clear. IDs stable within this release. World units logical px. Rectangles [x,y,w,h]. Validate spawn, exit, treasure, gates and bounds; use safe encounter spawns. No combat until player enters/chooses a marked encounter. Huts are authoritative service positions; no global merchant menu or automatic shop popup. Guardian profiles are authoritative for encounter identities.",
+  "start": {
+    "hp": 100,
+    "gold": 40,
+    "weapon": "swift",
+    "shield": "kite",
+    "spells": [
+      "bolt",
+      "glyph"
+    ],
+    "stash_capacity": 6,
+    "rock": "kite",
+    "learned_spells": [
+      "bolt",
+      "glyph"
+    ],
+    "owned_items": [
+      "swift",
+      "kite"
+    ],
+    "upgrades": {}
+  },
+  "controls": {
+    "interact": "F",
+    "inventory": "Tab",
+    "attack": "LMB",
+    "spell1": "Q",
+    "spell2": "E",
+    "dash": "Space",
+    "hitboxes": "F3",
+    "hitstop": "F5",
+    "rock": "RMB"
+  },
+  "hub": {
+    "id": "hub",
+    "name": "Lantern Rest",
+    "size": [
+      960,
+      640
+    ],
+    "spawn": [
+      140,
+      320
+    ],
+    "archivist": [
+      300,
+      460
+    ],
+    "exit": [
+      800,
+      320
+    ],
+    "obstacles": [
+      [
+        470,
+        140,
+        72,
+        72
+      ],
+      [
+        470,
+        428,
+        72,
+        72
+      ]
+    ],
+    "huts": [
+      {
+        "id": "hub_store_1",
+        "type": "store",
+        "position": [
+          300,
+          180
+        ],
+        "title": "Mara's Lantern Store",
+        "npc": "Mara",
+        "art": "backdrops/store",
+        "marker": "props/store_hut",
+        "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+      },
+      {
+        "id": "hub_workshop_2",
+        "type": "workshop",
+        "position": [
+          650,
+          180
+        ],
+        "title": "Orin's Rune Workshop",
+        "npc": "Orin",
+        "art": "backdrops/workshop",
+        "marker": "props/workshop_hut",
+        "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+      },
+      {
+        "id": "hub_library_3",
+        "type": "library",
+        "position": [
+          650,
+          460
+        ],
+        "title": "Neri's Wandering Library",
+        "npc": "Neri",
+        "art": "backdrops/library",
+        "marker": "props/library_hut",
+        "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+      }
+    ]
+  },
+  "floors": [
+    {
+      "id": "vault",
+      "name": "1 — The Stone Vault",
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "slate",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          300,
+          100,
+          80,
+          150
+        ],
+        [
+          300,
+          470,
+          80,
+          150
+        ],
+        [
+          650,
+          285,
+          80,
+          150
+        ],
+        [
+          960,
+          100,
+          80,
+          140
+        ],
+        [
+          960,
+          480,
+          80,
+          140
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "vault_gate",
+          "name": "Gate Sentinel",
+          "zone": [
+            200,
+            260,
+            300,
+            200
+          ],
+          "enemy": "sentinel",
+          "gold": 25,
+          "required": true
+        },
+        {
+          "id": "vault_optional",
+          "name": "Lost Echo",
+          "zone": [
+            850,
+            255,
+            300,
+            210
+          ],
+          "enemy": "stone_duelist",
+          "gold": 17,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "vault_first_cache",
+          "position": [
+            550,
+            610
+          ],
+          "gold": 10
+        }
+      ],
+      "act": 1,
+      "kind": "exploration",
+      "level": 1,
+      "huts": [
+        {
+          "id": "vault_store_1",
+          "type": "store",
+          "position": [
+            130,
+            130
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "vault_workshop_2",
+          "type": "workshop",
+          "position": [
+            790,
+            120
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        }
+      ]
+    },
+    {
+      "id": "refuge",
+      "name": "2 — The Forgotten Refuge",
+      "act": 1,
+      "kind": "exploration",
+      "level": 2,
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "slate",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          280,
+          95,
+          100,
+          135
+        ],
+        [
+          280,
+          480,
+          100,
+          135
+        ],
+        [
+          600,
+          120,
+          90,
+          110
+        ],
+        [
+          600,
+          490,
+          90,
+          110
+        ],
+        [
+          930,
+          95,
+          95,
+          135
+        ],
+        [
+          930,
+          480,
+          95,
+          135
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "vault_hall",
+          "name": "Hall of Pillars",
+          "zone": [
+            210,
+            265,
+            310,
+            200
+          ],
+          "enemy": "stone_duelist",
+          "gold": 30,
+          "required": true
+        },
+        {
+          "id": "refuge_optional",
+          "name": "Refuge Keeper",
+          "zone": [
+            850,
+            255,
+            310,
+            210
+          ],
+          "enemy": "refuge_keeper",
+          "gold": 20,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "vault_cache",
+          "position": [
+            570,
+            570
+          ],
+          "gold": 15
+        }
+      ],
+      "huts": [
+        {
+          "id": "refuge_library_1",
+          "type": "library",
+          "position": [
+            490,
+            130
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        },
+        {
+          "id": "refuge_store_2",
+          "type": "store",
+          "position": [
+            1130,
+            575
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        }
+      ]
+    },
+    {
+      "id": "bastion_arena",
+      "name": "Bastion's Sanctuary",
+      "act": 1,
+      "kind": "guardian",
+      "size": [
+        960,
+        640
+      ],
+      "theme": "slate",
+      "spawn": [
+        90,
+        320
+      ],
+      "exit": [
+        870,
+        320
+      ],
+      "obstacles": [
+        [
+          300,
+          85,
+          65,
+          85
+        ],
+        [
+          300,
+          470,
+          65,
+          85
+        ],
+        [
+          635,
+          85,
+          65,
+          85
+        ],
+        [
+          635,
+          470,
+          65,
+          85
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "vault_bastion",
+          "name": "Bastion's Trial",
+          "zone": [
+            160,
+            180,
+            650,
+            280
+          ],
+          "enemy": "bastion",
+          "gold": 55,
+          "boss": true,
+          "relic": "bastion_shield",
+          "rank": 1,
+          "required": true
+        }
+      ],
+      "treasures": [],
+      "huts": [
+        {
+          "id": "bastion_arena_store_1",
+          "type": "store",
+          "position": [
+            95,
+            95
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "bastion_arena_workshop_2",
+          "type": "workshop",
+          "position": [
+            95,
+            530
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        },
+        {
+          "id": "bastion_arena_library_3",
+          "type": "library",
+          "position": [
+            850,
+            95
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        }
+      ]
+    },
+    {
+      "id": "archive",
+      "name": "3 — The Living Archive",
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "violet",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          280,
+          90,
+          90,
+          140
+        ],
+        [
+          280,
+          470,
+          90,
+          140
+        ],
+        [
+          590,
+          110,
+          75,
+          110
+        ],
+        [
+          590,
+          500,
+          75,
+          110
+        ],
+        [
+          900,
+          110,
+          90,
+          130
+        ],
+        [
+          900,
+          480,
+          90,
+          130
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "archive_pages",
+          "name": "Wandering Script",
+          "zone": [
+            200,
+            260,
+            300,
+            200
+          ],
+          "enemy": "scribe",
+          "gold": 30,
+          "required": true
+        },
+        {
+          "id": "archive_optional",
+          "name": "Lost Echo",
+          "zone": [
+            850,
+            255,
+            300,
+            210
+          ],
+          "enemy": "echo_duelist",
+          "gold": 22,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "archive_first_cache",
+          "position": [
+            550,
+            610
+          ],
+          "gold": 10
+        }
+      ],
+      "act": 2,
+      "kind": "exploration",
+      "level": 3,
+      "huts": [
+        {
+          "id": "archive_library_1",
+          "type": "library",
+          "position": [
+            130,
+            130
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        },
+        {
+          "id": "archive_workshop_2",
+          "type": "workshop",
+          "position": [
+            790,
+            580
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        }
+      ]
+    },
+    {
+      "id": "library",
+      "name": "4 — The Forbidden Library",
+      "act": 2,
+      "kind": "exploration",
+      "level": 4,
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "violet",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          250,
+          85,
+          80,
+          150
+        ],
+        [
+          250,
+          485,
+          80,
+          150
+        ],
+        [
+          560,
+          120,
+          130,
+          100
+        ],
+        [
+          560,
+          500,
+          130,
+          100
+        ],
+        [
+          930,
+          100,
+          85,
+          140
+        ],
+        [
+          930,
+          480,
+          85,
+          140
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "archive_echo",
+          "name": "Echo Gallery",
+          "zone": [
+            210,
+            265,
+            310,
+            200
+          ],
+          "enemy": "echo_duelist",
+          "gold": 35,
+          "required": true
+        },
+        {
+          "id": "library_optional",
+          "name": "Keeper of the Lost Record",
+          "zone": [
+            850,
+            255,
+            310,
+            210
+          ],
+          "enemy": "library_keeper",
+          "gold": 25,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "archive_cache",
+          "position": [
+            760,
+            570
+          ],
+          "gold": 20
+        }
+      ],
+      "huts": [
+        {
+          "id": "library_store_1",
+          "type": "store",
+          "position": [
+            130,
+            570
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "library_library_2",
+          "type": "library",
+          "position": [
+            790,
+            120
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        }
+      ]
+    },
+    {
+      "id": "scribe_arena",
+      "name": "The Unedited Chamber",
+      "act": 2,
+      "kind": "guardian",
+      "size": [
+        960,
+        640
+      ],
+      "theme": "violet",
+      "spawn": [
+        90,
+        320
+      ],
+      "exit": [
+        870,
+        320
+      ],
+      "obstacles": [
+        [
+          300,
+          85,
+          65,
+          85
+        ],
+        [
+          300,
+          470,
+          65,
+          85
+        ],
+        [
+          635,
+          85,
+          65,
+          85
+        ],
+        [
+          635,
+          470,
+          65,
+          85
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "archive_keeper",
+          "name": "The Scribe of Echoes",
+          "zone": [
+            160,
+            180,
+            650,
+            280
+          ],
+          "enemy": "archivist_boss",
+          "gold": 65,
+          "boss": true,
+          "relic": "echo_tome",
+          "rank": 2,
+          "required": true
+        }
+      ],
+      "treasures": [],
+      "huts": [
+        {
+          "id": "scribe_arena_store_1",
+          "type": "store",
+          "position": [
+            95,
+            95
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "scribe_arena_workshop_2",
+          "type": "workshop",
+          "position": [
+            95,
+            530
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        },
+        {
+          "id": "scribe_arena_library_3",
+          "type": "library",
+          "position": [
+            850,
+            95
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        }
+      ]
+    },
+    {
+      "id": "court",
+      "name": "5 — The Severed Court",
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "teal",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          280,
+          105,
+          75,
+          135
+        ],
+        [
+          280,
+          480,
+          75,
+          135
+        ],
+        [
+          640,
+          100,
+          75,
+          145
+        ],
+        [
+          640,
+          475,
+          75,
+          145
+        ],
+        [
+          980,
+          90,
+          65,
+          135
+        ],
+        [
+          980,
+          495,
+          65,
+          135
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "court_banner",
+          "name": "Hall of Banners",
+          "zone": [
+            200,
+            260,
+            300,
+            200
+          ],
+          "enemy": "blade_rival",
+          "gold": 35,
+          "required": true
+        },
+        {
+          "id": "court_optional",
+          "name": "Lost Echo",
+          "zone": [
+            850,
+            255,
+            300,
+            210
+          ],
+          "enemy": "court_warden",
+          "gold": 27,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "court_first_cache",
+          "position": [
+            550,
+            610
+          ],
+          "gold": 10
+        }
+      ],
+      "act": 3,
+      "kind": "exploration",
+      "level": 5,
+      "huts": [
+        {
+          "id": "court_workshop_1",
+          "type": "workshop",
+          "position": [
+            130,
+            130
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        },
+        {
+          "id": "court_store_2",
+          "type": "store",
+          "position": [
+            790,
+            580
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        }
+      ]
+    },
+    {
+      "id": "champions",
+      "name": "6 — The Hall of Lost Champions",
+      "act": 3,
+      "kind": "exploration",
+      "level": 6,
+      "size": [
+        1280,
+        720
+      ],
+      "theme": "teal",
+      "spawn": [
+        90,
+        360
+      ],
+      "exit": [
+        1190,
+        360
+      ],
+      "obstacles": [
+        [
+          275,
+          95,
+          80,
+          145
+        ],
+        [
+          275,
+          480,
+          80,
+          145
+        ],
+        [
+          620,
+          115,
+          80,
+          120
+        ],
+        [
+          620,
+          485,
+          80,
+          120
+        ],
+        [
+          940,
+          105,
+          85,
+          135
+        ],
+        [
+          940,
+          475,
+          85,
+          135
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "court_ring",
+          "name": "Broken Ring",
+          "zone": [
+            210,
+            265,
+            310,
+            200
+          ],
+          "enemy": "court_warden",
+          "gold": 40,
+          "required": true
+        },
+        {
+          "id": "champions_optional",
+          "name": "Forgotten Champion",
+          "zone": [
+            850,
+            255,
+            310,
+            210
+          ],
+          "enemy": "lost_champion",
+          "gold": 30,
+          "required": false
+        }
+      ],
+      "treasures": [
+        {
+          "id": "court_cache",
+          "position": [
+            560,
+            580
+          ],
+          "gold": 25
+        }
+      ],
+      "huts": [
+        {
+          "id": "champions_library_1",
+          "type": "library",
+          "position": [
+            130,
+            130
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        },
+        {
+          "id": "champions_workshop_2",
+          "type": "workshop",
+          "position": [
+            1130,
+            570
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        }
+      ]
+    },
+    {
+      "id": "ilyan_arena",
+      "name": "The Last Champion's Ring",
+      "act": 3,
+      "kind": "guardian",
+      "size": [
+        960,
+        640
+      ],
+      "theme": "teal",
+      "spawn": [
+        90,
+        320
+      ],
+      "exit": [
+        870,
+        320
+      ],
+      "obstacles": [
+        [
+          300,
+          85,
+          65,
+          85
+        ],
+        [
+          300,
+          470,
+          65,
+          85
+        ],
+        [
+          635,
+          85,
+          65,
+          85
+        ],
+        [
+          635,
+          470,
+          65,
+          85
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "court_champion",
+          "name": "The Severed Champion",
+          "zone": [
+            160,
+            180,
+            650,
+            280
+          ],
+          "enemy": "severed_champion",
+          "gold": 75,
+          "boss": true,
+          "relic": "champion_blade",
+          "required": true
+        }
+      ],
+      "treasures": [],
+      "huts": [
+        {
+          "id": "ilyan_arena_store_1",
+          "type": "store",
+          "position": [
+            95,
+            95
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "ilyan_arena_workshop_2",
+          "type": "workshop",
+          "position": [
+            95,
+            530
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        },
+        {
+          "id": "ilyan_arena_library_3",
+          "type": "library",
+          "position": [
+            850,
+            95
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        }
+      ]
+    },
+    {
+      "id": "sanctum",
+      "name": "The Divine Reckoning",
+      "size": [
+        960,
+        640
+      ],
+      "theme": "gold",
+      "spawn": [
+        90,
+        320
+      ],
+      "exit": [
+        870,
+        320
+      ],
+      "obstacles": [
+        [
+          310,
+          80,
+          70,
+          80
+        ],
+        [
+          310,
+          480,
+          70,
+          80
+        ],
+        [
+          650,
+          80,
+          70,
+          80
+        ],
+        [
+          650,
+          480,
+          70,
+          80
+        ]
+      ],
+      "encounters": [
+        {
+          "id": "crown_final",
+          "name": "The Divine Reckoning",
+          "zone": [
+            160,
+            180,
+            650,
+            280
+          ],
+          "enemy": "god_kharos",
+          "gold": 0,
+          "boss": true,
+          "final": true,
+          "enemy_by_route": {
+            "kharos": "god_kharos",
+            "veyra": "god_veyra",
+            "syth": "god_syth",
+            "unblessed": [
+              "god_kharos",
+              "god_veyra",
+              "god_syth"
+            ]
+          },
+          "required": true
+        }
+      ],
+      "treasures": [],
+      "act": 4,
+      "kind": "divine",
+      "huts": [
+        {
+          "id": "sanctum_store_1",
+          "type": "store",
+          "position": [
+            95,
+            95
+          ],
+          "title": "Mara's Lantern Store",
+          "npc": "Mara",
+          "art": "backdrops/store",
+          "marker": "props/store_hut",
+          "intro": "A lantern flickers above the counter. Take what you need; the trial will still be here."
+        },
+        {
+          "id": "sanctum_workshop_2",
+          "type": "workshop",
+          "position": [
+            95,
+            530
+          ],
+          "title": "Orin's Rune Workshop",
+          "npc": "Orin",
+          "art": "backdrops/workshop",
+          "marker": "props/workshop_hut",
+          "intro": "The forge hums with old magic. A rune changes what a tool can do, not merely its strength."
+        },
+        {
+          "id": "sanctum_library_3",
+          "type": "library",
+          "position": [
+            850,
+            95
+          ],
+          "title": "Neri's Wandering Library",
+          "npc": "Neri",
+          "art": "backdrops/library",
+          "marker": "props/library_hut",
+          "intro": "Pages drift in the quiet light. Learn a spell once, then bind two to your hands."
+        }
+      ]
+    }
+  ],
+  "enemies": {
+    "sentinel": {
+      "name": "Gate Sentinel",
+      "weapon": "heavy",
+      "personality": "warden",
+      "hp": 55
+    },
+    "stone_duelist": {
+      "name": "Stone Duelist",
+      "weapon": "swift",
+      "personality": "duelist",
+      "hp": 65
+    },
+    "bastion": {
+      "name": "Bastion, Keeper of Stone",
+      "weapon": "heavy",
+      "personality": "warden",
+      "hp": 145,
+      "sprite": "actors/bastion",
+      "profile": {
+        "kind": "tank",
+        "display_size": 72,
+        "collider_radius": 22,
+        "hurt_radius": 24,
+        "ai": "warden",
+        "description": "Massive stone guardian, readable scale and weight. Use existing heavy fantasy moveset and one conspicuously telegraphed magical floor pulse; strong commitment/recovery, no permanent immunity. Actor collider/hurtbox actually larger than ordinary rival, not only oversized sprite. Keep map constraints and collision consistent. Use shared Stage/Glyph/Command/damage code. No bespoke physics.",
+        "phase_note": "At halfway, show a single phase line and introduce the floor pulse. Cap one pending pulse at a time; no repeated triggers or unavoidable damage. Ordinary dodges and movement remain valid for all equipment.",
+        "identity": "Spacing and timing, not a health sponge."
+      }
+    },
+    "scribe": {
+      "name": "Wandering Script",
+      "weapon": "swift",
+      "personality": "arcanist",
+      "hp": 65
+    },
+    "echo_duelist": {
+      "name": "Echo Duelist",
+      "weapon": "swift",
+      "personality": "duelist",
+      "hp": 75
+    },
+    "archivist_boss": {
+      "name": "Scribe of Echoes",
+      "weapon": "swift",
+      "personality": "arcanist",
+      "hp": 120,
+      "sprite": "actors/necromancer",
+      "profile": {
+        "kind": "mage",
+        "display_size": 40,
+        "ai": "arcanist",
+        "description": "Overwhelming supernatural pressure with bounded visible spell echoes. During existing casts or a simple periodic boss hook, place a finite number of spectral echoes that use delayed glyph or orb effects. They are temporary effects, not full pathfinding enemies. Show an obvious appearance, tell and expiry. Cap active echoes at 3, stagger their timing, ensure free space, clear all on defeat/transition. Use same effect ownership and collision. Existing attacks remain available.",
+        "phase_note": "At halfway add one extra bounded echo (within cap); no endless spawns, no wall of guaranteed hits.",
+        "identity": "Manage magical clutter and overcome the illusion of being surrounded."
+      }
+    },
+    "blade_rival": {
+      "name": "Banner Rival",
+      "weapon": "swift",
+      "personality": "berserker",
+      "hp": 75
+    },
+    "court_warden": {
+      "name": "Court Warden",
+      "weapon": "heavy",
+      "personality": "warden",
+      "hp": 85
+    },
+    "severed_champion": {
+      "name": "Severed Champion",
+      "weapon": "swift",
+      "personality": "duelist",
+      "hp": 125,
+      "sprite": "actors/ilyan",
+      "profile": {
+        "kind": "duelist",
+        "display_size": 36,
+        "ai": "duelist",
+        "description": "True one-on-one arena duel using V3.1 rival controller and special sword moveset. No summons, extra enemies, environmental attacks or artificial immunity. Keep readable action states and ordinary shared rules; use basic shield and at most ordinary supporting spells if needed.",
+        "phase_note": "At halfway dialogue and a distinct bounded sword sequence change, no new subsystems.",
+        "identity": "A personal duel; the fight tests the existing combat engine."
+      }
+    },
+    "refuge_keeper": {
+      "name": "Refuge Keeper",
+      "weapon": "swift",
+      "personality": "warden",
+      "hp": 55
+    },
+    "library_keeper": {
+      "name": "Keeper of the Lost Record",
+      "weapon": "swift",
+      "personality": "arcanist",
+      "hp": 65
+    },
+    "lost_champion": {
+      "name": "Forgotten Champion",
+      "weapon": "heavy",
+      "personality": "duelist",
+      "hp": 75
+    },
+    "god_kharos": {
+      "name": "Kharos, Hand of Stone",
+      "hp": 175,
+      "theme": "slate",
+      "phases": [
+        {
+          "id": "shelter",
+          "title": "The Shelter",
+          "start_hp_fraction": 1,
+          "weapon": "heavy",
+          "personality": "warden"
+        },
+        {
+          "id": "weight",
+          "title": "The Weight of an Oath",
+          "start_hp_fraction": 0.66,
+          "weapon": "heavy",
+          "personality": "warden"
+        },
+        {
+          "id": "release",
+          "title": "The Open Gate",
+          "start_hp_fraction": 0.33,
+          "weapon": "heavy",
+          "personality": "duelist"
+        }
+      ],
+      "signature": "Use existing defensive actions and optional bounded Resolve ward hook. Distinct slate/gold aura, phase-specific name and guard cues. No permanent immunity.",
+      "transition": "Use same generic phase transition handler; threshold triggers once in order, no HP reset, clear old action/effects safely, announce, then resume."
+    },
+    "god_veyra": {
+      "name": "Veyra, Hand of Script",
+      "hp": 175,
+      "theme": "violet",
+      "phases": [
+        {
+          "id": "record",
+          "title": "The Perfect Record",
+          "start_hp_fraction": 1,
+          "weapon": "swift",
+          "personality": "arcanist"
+        },
+        {
+          "id": "revision",
+          "title": "The Unwritten Truth",
+          "start_hp_fraction": 0.66,
+          "weapon": "swift",
+          "personality": "arcanist"
+        },
+        {
+          "id": "new_word",
+          "title": "The First New Word",
+          "start_hp_fraction": 0.33,
+          "weapon": "heavy",
+          "personality": "arcanist"
+        }
+      ],
+      "signature": "Reuse glyph and bolt, optional bounded echo/link hook, violet/gold aura. No guaranteed damage or infinite effects.",
+      "transition": "Use same generic phase transition handler; threshold triggers once in order, no HP reset, clear old action/effects safely, announce, then resume."
+    },
+    "god_syth": {
+      "name": "Syth, Hand of the Blade",
+      "hp": 175,
+      "theme": "teal",
+      "phases": [
+        {
+          "id": "motion",
+          "title": "The Road Without End",
+          "start_hp_fraction": 1,
+          "weapon": "swift",
+          "personality": "duelist"
+        },
+        {
+          "id": "chain",
+          "title": "The Last Chain",
+          "start_hp_fraction": 0.66,
+          "weapon": "swift",
+          "personality": "berserker"
+        },
+        {
+          "id": "choice",
+          "title": "A Path of One's Own",
+          "start_hp_fraction": 0.33,
+          "weapon": "swift",
+          "personality": "duelist"
+        }
+      ],
+      "signature": "Reuse Swift sequences and bounded optional Flow hook. Teal/gold aura, readable phase transitions. No speed or dash immunity cheats.",
+      "transition": "Use same generic phase transition handler; threshold triggers once in order, no HP reset, clear old action/effects safely, announce, then resume."
+    }
+  },
+  "shop": {
+    "heal_amount": 35,
+    "heal_price": 20,
+    "rest_amount": 50,
+    "rest_price": 30,
+    "items": [
+      {
+        "id": "swift",
+        "name": "Wayfarer's Sword",
+        "price": 30,
+        "slot": "weapon",
+        "available_act": 0
+      },
+      {
+        "id": "heavy",
+        "name": "Granite Hammer",
+        "price": 45,
+        "slot": "weapon",
+        "available_act": 0
+      },
+      {
+        "id": "spear",
+        "name": "Astral Spear",
+        "price": 45,
+        "slot": "weapon",
+        "available_act": 0
+      },
+      {
+        "id": "kite",
+        "name": "Kite Shield",
+        "price": 25,
+        "slot": "rock",
+        "available_act": 0
+      },
+      {
+        "id": "wall",
+        "name": "Boulder Wall",
+        "price": 40,
+        "slot": "rock",
+        "available_act": 0
+      },
+      {
+        "id": "sling",
+        "name": "Runestone Slingshot",
+        "price": 40,
+        "slot": "rock",
+        "available_act": 0
+      },
+      {
+        "id": "tonic",
+        "price": 20,
+        "slot": "consumable",
+        "heal": 35
+      }
+    ],
+    "note": "Store physical items and healing only. Spell acquisition in magic library. Workshop runes in equipment.json. Preview and confirm, no duplicate item purchases, preserve item and socket data. All basic stock legal across covenants."
+  },
+  "relics": [
+    {
+      "id": "bastion_shield",
+      "name": "Bastion's Aegis",
+      "slot": "rock",
+      "source": "vault_bastion",
+      "base_item": "kite",
+      "route": "unblessed",
+      "effect": "Special shield keeps normal guard/parry; successful parry grants one temporary magical ward that absorbs one ordinary game hit. Nonstacking, expires, show ward icon; no free protection with other Rock items."
+    },
+    {
+      "id": "echo_tome",
+      "name": "Echo Necromancy",
+      "slot": "spell",
+      "source": "archive_keeper",
+      "route": "unblessed",
+      "base_item": "glyph",
+      "effect": "Replace one Q/E spell with a necromantic spell: a temporary spectral servant appears and releases up to two visible magical orbs, then fades. Reuse existing bolt effect; simple timed stationary summon, no pathfinding AI or corpse tracking. At most one active servant per owner, bounded cooldown and lifetime, no recursion. Friendly effect never targets owner; clear on transition. Claim learns this spell permanently for the run, equip in either slot or keep learned."
+    },
+    {
+      "id": "champion_blade",
+      "name": "Ilyan's Edge",
+      "slot": "weapon",
+      "source": "court_champion",
+      "route": "unblessed",
+      "base_item": "swift",
+      "effect": "Special sword uses a distinct finite sequence and one visible ethereal finisher echo. Reuse Stage data and shared effect hooks, no infinite cancels or new slot. Normal blade remains in inventory."
+    }
+  ],
+  "paths": {
+    "kharos": {
+      "start": "All Rock variants legal, including slingshot. Guard-based bonuses do not create free guarding. Resolve from successful guard/parry for shield, a wall blocking a hostile effect for wall, and a successful ordinary dash dodge for slingshot. Rank1 after a qualifying event, next valid action gains the covenant's bounded magic effect; retain rank2 ward with short expiry, not a permanent shield. No rank XP. Avoid granting guard stats or parry on wall/sling.",
+      "rank1": "Qualifying Rock interaction or slingshot-route dodge opens a bounded Resolve-powered legal action transition/pulse. Existing action eligibility retained; no free guard.",
+      "rank2": "Spending Resolve also grants a single-hit temporary ward; max one, expires after 2 s."
+    },
+    "veyra": {
+      "start": "All Paper combinations legal, even without Rune Glyph or Arcane Bolt. First distinct legal spell cast creates a visible temporary script anchor at the spell effect location; next distinct spell can interact with it using one existing glyph/bolt effect. Rank1 up to two anchors with bounded link; rank2 capped echo consumes link. No forced starter spells or recursive effect.",
+      "rank1": "Up to two temporary anchors from any two distinct spell casts create a visible finite link.",
+      "rank2": "A later legal spell interacts with linked anchors to produce capped echoes and consume the link."
+    },
+    "syth": {
+      "start": "All melee variants legal; Flow follows successful ordinary dodge/parry and completed legal sequences, not sword-specific stage counts. A wall or slingshot never counts as parry. No unlimited movement or action cancellation.",
+      "rank1": "After a successful sequence contact with Flow, one optional directional step through existing dash input if legal; bounded once per sequence.",
+      "rank2": "A completed Flow sequence triggers one visible magical finisher echo; no free repeated cancellation or cooldown bypass."
+    },
+    "unblessed": {
+      "start": "No covenant rank; unrestricted ordinary equipment plus explicit claim/decline/equip/stash named relics.",
+      "rank1": "May claim Bastion's Aegis after Bastion; no divine rank.",
+      "rank2": "May learn Echo Necromancy after Scribe; may claim Ilyan's Edge after Ilyan. All optional, unique and usable later."
+    }
+  },
+  "recovery": {
+    "floor_clear_heal": 10,
+    "checkpoint": "Autosave on safe entry, after each encounter/reward/transaction and after final god selection. One-time clear heal on exploration exit or guardian clear (not both); no heal farming. Keep paid merchant services. Preserve HP on reload.",
+    "guardian_clear_heal": 35
+  },
+  "finale": {
+    "selection": {
+      "kharos": "god_kharos",
+      "veyra": "god_veyra",
+      "syth": "god_syth",
+      "unblessed": [
+        "god_kharos",
+        "god_veyra",
+        "god_syth"
+      ]
+    },
+    "default_unblessed": "god_kharos",
+    "note": "Blessed confront their own patron as a test and challenge to the oath, not a betrayal. Unblessed explicitly choose one god at sanctum entry after hearing all three arguments; persist selected final god before battle. All three use same phase handler and arena geometry, different personality/equipment, color and dialogue. Do not fight all three. Warden is a noncombat mediator. Defeating selected god grants Crown and route ending. Unblessed ending remains the Fourth Choice with god-specific concluding line."
+  },
+  "equipment_catalog": "equipment.json",
+  "service_huts": {
+    "interaction": "F near a hut in safe exploration; never active during encounter. Use one full-screen menu renderer, keyed to hut type. Freeze world/simulation, show backdrop, title, flavor text, list and detail panel; Escape/back returns to exact world position, clear pending input.",
+    "radius": 42,
+    "marker_size": 32,
+    "solid": false,
+    "stock": "Global stock and prices, act unlocks; each physical hut offers only its own service. No duplicate purchase or rest exploits."
+  }
+}
