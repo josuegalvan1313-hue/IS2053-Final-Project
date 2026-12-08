@@ -26,6 +26,7 @@ HUT_RADIUS = content.campaign()["service_huts"]["radius"]
 EXIT_RADIUS = 26
 NPC_RADIUS = 34
 TREASURE_RADIUS = 20
+TONIC_HEAL_S = 3.0      # seconds a tonic takes to deliver its healing
 HUB = content.campaign()["hub"]
 HUB_DATA = dict(HUB, kind="hub", encounters=[], treasures=[], theme="gold", act=0)
 WARDEN_POS = (120, 210)
@@ -41,6 +42,8 @@ class Campaign:
         self.saver = saver
         self.script: list = []
         self.toasts: list = []             # [text, seconds_left]
+        self.regen = 0.0                   # HP still owed by a heal over time
+        self.regen_rate = 0.0              # HP per second while it runs
         self.mode = "explore"              # explore | encounter | defeat | victory
         self.frame_events: list = []
         self.encounter = None              # active encounter dict
@@ -96,11 +99,11 @@ class Campaign:
         if self.player.hp >= s.max_hp:
             return False, "Already at full health."
         amount = float(content.campaign()["shop"]["heal_amount"])
-        healed = min(amount, s.max_hp - self.player.hp)
-        self.player.hp += healed
-        s.hp = self.player.hp
         s.carried_tonics -= 1
-        return True, f"Drank a tonic: +{healed:.0f} HP ({s.carried_tonics} left)."
+        self.regen += amount
+        self.regen_rate = amount / TONIC_HEAL_S
+        return True, (f"Tonic: +{amount:.0f} HP over {TONIC_HEAL_S:.0f}s - "
+                      f"taking damage stops it ({s.carried_tonics} left).")
 
     def rest(self) -> tuple[bool, str]:
         s = self.state
@@ -117,6 +120,24 @@ class Campaign:
         self.player.hp += healed
         s.hp = self.player.hp
         return True, f"Rested: +{healed:.0f} HP."
+
+    # ---- heal over time ------------------------------------------------
+    def _tick_regen(self, dt: float) -> None:
+        if self.regen <= 0.0:
+            return
+        p, s = self.player, self.state
+        if p.hp >= s.max_hp:
+            self.regen = 0.0
+            return
+        step = min(self.regen, self.regen_rate * dt, s.max_hp - p.hp)
+        p.hp += step
+        self.regen -= step
+        s.hp = p.hp
+
+    def interrupt_regen(self) -> None:
+        if self.regen > 0.0:
+            self.regen = 0.0
+            self.toast("Healing interrupted!")
 
     def refresh_loadout(self) -> None:
         p = self.player
@@ -139,6 +160,7 @@ class Campaign:
         self.mode = "explore"
         self.encounter = None
         self.safe_pos = spawn
+        self.regen = 0.0          # a heal in progress does not survive a new floor
         story = content.story()
         if floor < 0:
             if s.set_flag("hub_intro"):
@@ -192,7 +214,14 @@ class Campaign:
         if self.mode == "encounter" and w.rival is not None:
             cmds[1] = self.controller.command(w.view(1), dt)
         px, py = self.player.x, self.player.y
+        hp_before = self.player.hp
         w.step(dt, cmds)
+        # Only losing health stops the heal: a parry, dodge or clean block does
+        # not, but chip damage through a guard does, because that is real damage.
+        if self.player.hp < hp_before - 1e-6:
+            self.interrupt_regen()
+        else:
+            self._tick_regen(dt)
         self.steps += 1
         evs = w.drain_events()
         self.frame_events = evs

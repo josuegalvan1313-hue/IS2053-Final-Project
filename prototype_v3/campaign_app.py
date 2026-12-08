@@ -15,7 +15,7 @@ import os
 
 from . import config as C
 from . import content, game, gear
-from .campaign import Campaign
+from .campaign import TONIC_HEAL_S, Campaign
 from .game import GameState
 from .sim import Command
 
@@ -694,8 +694,10 @@ class CampaignApp:
                 shop = content.campaign()["shop"]
                 out.append(dict(label="Healing Tonic",
                                 right=f"Carried {s.carried_tonics} · Consumable",
-                                detail=f"Restore up to {shop['heal_amount']} HP. "
-                                       f"Drinking one is allowed at any time.",
+                                detail=f"Heals {shop['heal_amount']} HP over "
+                                       f"{TONIC_HEAL_S:.0f}s. Drink it any "
+                                       f"time, even mid-fight - but taking damage "
+                                       f"stops the heal. Parries do not.",
                                 actions=[("Use", tx(c.use_tonic), False)]))
             for sid in s.learned:
                 acts = [] if not safe else [
@@ -912,7 +914,16 @@ class CampaignApp:
         s, p = c.state, c.player
         ui.rect(0, 0, C.LOGICAL_W, 30, C.WALL_DARK, alpha=225)
         ui.bar(6, 4, 120, 6, p.hp / p.max_hp, C.HP_COL)
+        if c.regen > 0:
+            # Show the healing still owed as a paler segment ahead of real HP,
+            # so the player can see what a hit is about to cost them.
+            x0 = 6 + 120 * min(1.0, p.hp / p.max_hp)
+            x1 = 6 + 120 * min(1.0, (p.hp + c.regen) / p.max_hp)
+            if x1 > x0:
+                ui.rect(x0, 4, x1 - x0, 6, (60, 132, 86), alpha=205)
         ui.text(f"HP {p.hp:.0f}/{p.max_hp:.0f}", 130, 3, 5.5)
+        if c.regen > 0:
+            ui.text(f"+{c.regen:.0f}", 164, 3.5, 5, (122, 216, 152))
         if getattr(p, "ward", 0) > 0:
             ui.text(f"WARD {p.ward:.1f}", 176, 3, 5.5, (180, 230, 255))
         lo = p.loadout
@@ -1208,8 +1219,7 @@ class CampaignApp:
                    "prototype_v3/LICENSES.md and ART_V1.md.",
                    "Combat engine: V3.1 fixed-step simulation (Claude, reviewed by ChatGPT). "
                    "Campaign implementation V1: Claude. Story, campaign data, equipment design "
-                   "and guardian profiles: ChatGPT with owner direction.",
-                   "No third-party assets, fonts beyond pygame's default, or audio are bundled."):
+                   "and guardian profiles: ChatGPT with owner direction."):
             y = ui.para(ln, 80, y, 480, 6, C.TEXT_DIM) + 6
         ui.text("[Esc / Enter / Click] back", 320, 340, 5.5, C.TEXT_DIM, align="center")
 
